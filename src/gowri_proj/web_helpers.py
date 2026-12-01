@@ -228,7 +228,7 @@ def _sweep_stale_staged_files(uploads_dir: Path) -> None:
     save_staged_file's copy fallback). Best-effort; a file still locked is
     simply tried again next upload."""
     cutoff = time.time() - _STALE_STAGED_SECONDS
-    for p in uploads_dir.glob(f"{STAGED_PREFIX}*"):
+    for p in uploads_dir.rglob(f"{STAGED_PREFIX}*"):
         try:
             if p.is_file() and p.stat().st_mtime < cutoff:
                 p.unlink()
@@ -318,12 +318,12 @@ def save_staged_file(
        file often is): Windows won't replace a read-only file, ever. The
        flag is cleared first.
     3. The rename, retried for a few seconds (_retry_transient_lock).
-    4. If it's still refused and nothing is at the destination yet, copy
-       instead: a rename needs delete access to the staged file, which an
-       antivirus scan or the like can hold for a long time; copying only
-       needs to read it. The staged file is left for a later sweep
-       (_sweep_stale_staged_files). Never tried over an existing file —
-       copying truncates it first, so a failure halfway would destroy it.
+    4. If it's still refused, copy instead: a rename needs delete access
+       to the staged file, which an antivirus scan or the like can hold for
+       a long time; copying only needs to read it. First as a fresh copy
+       swapped in atomically (safe over an existing file), then — only if
+       nothing is at the destination — straight into place. The staged
+       file is left for a later sweep (_sweep_stale_staged_files).
 
     If all of that fails, raises UploadSaveError with what was found
     (_diagnose_save_failure), logged in full to the error log and
@@ -351,33 +351,65 @@ def save_staged_file(
         replace_error = e
 
     dest_existed = os.path.exists(dest)
-    if not dest_existed:
+    few = max(1, attempts // 3)
+    copy_errors: list[str] = []
+
+    # 4a. Copy the staged file to a fresh sibling of dest, then swap that
+    # in. The copy only reads the staged file (which something may be
+    # holding), and the swap is still an atomic replace — so this is safe
+    # even with a file already at dest (e.g. item_catalog.xlsx, there from
+    # the first item list on), which is never left half-overwritten.
+    sibling: Path | None = None
+    try:
+        fd, name = tempfile.mkstemp(
+            prefix=STAGED_PREFIX + "copy-", suffix=dest.suffix, dir=dest.parent
+        )
+        os.close(fd)
+        sibling = Path(name)
+        _retry_transient_lock(lambda: shutil.copyfile(src, sibling), attempts=few, delay=delay)
+        if os.path.getsize(sibling) != os.path.getsize(src):
+            raise OSError("the copy came out a different size")
+        _retry_transient_lock(lambda: os.replace(sibling, dest), attempts=few, delay=delay)
+        log.warning(
+            "Saved %s via a fresh copy; renaming the upload was refused (%s)", dest, replace_error
+        )
+        return SaveResult("copied")
+    except OSError as e:
+        copy_errors.append(f"copy-and-swap: {e}")
+        if sibling is not None:
+            try:
+                sibling.unlink(missing_ok=True)
+            except OSError:
+                pass  # swept later (_sweep_stale_staged_files)
+
+    # 4b. Nothing at dest: copy straight into place — no rename in that
+    # folder at all. Never over an existing file: copying truncates it
+    # first, so a failure halfway would destroy it.
+    if not os.path.exists(dest):
         try:
-            _retry_transient_lock(
-                lambda: shutil.copyfile(src, dest), attempts=max(1, attempts // 3), delay=delay
-            )
+            _retry_transient_lock(lambda: shutil.copyfile(src, dest), attempts=few, delay=delay)
             if os.path.getsize(dest) == os.path.getsize(src):
                 log.warning("Saved %s by copying; renaming was refused (%s)", dest, replace_error)
                 return SaveResult("copied")
             raise OSError("the copy came out a different size")
         except OSError as e:
-            copy_error = e
+            copy_errors.append(f"direct copy: {e}")
             try:
                 dest.unlink(missing_ok=True)  # never leave a half-written file behind
             except OSError:
                 pass
-    else:
-        copy_error = None
+    copy_error = "; ".join(copy_errors)
 
     facts = _diagnose_save_failure(src, dest)
     log.error(
         "Couldn't save upload %s -> %s. Rename: %s. Copy: %s. Checks: %s",
-        src, dest, replace_error, copy_error or "not tried (a file was already there)", facts,
+        src, dest, replace_error, copy_error, facts,
     )  # fmt: skip
     diagnosis = ", ".join(
         f"{k}: {_yes_no(v)}"
         for k, v in facts.items()
-        if k in ("destination exists", "destination read-only", "folder writable", "upload readable")
+        if k
+        in ("destination exists", "destination read-only", "folder writable", "upload readable")
     )
     if dest_existed:
         message = (

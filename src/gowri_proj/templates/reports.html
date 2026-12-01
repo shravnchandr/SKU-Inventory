@@ -671,7 +671,9 @@ function setupDropzone({ dzId, inputId, queueId, endpoint, onSuccess, afterEach 
       form.append('file', file);
       try {
         const data = await api(endpoint, { method: 'POST', body: form });
-        row.classList.add('ok');
+        // Imported with a warning (the file itself couldn't be kept): shown
+        // as a warning, not a plain success.
+        row.classList.add(data.warning ? 'warn' : 'ok');
         row.querySelector('.status').textContent = onSuccess(data);
         toast(`Imported ${file.name}`, 'success');
       } catch (e) {
