@@ -23,6 +23,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from . import db
+from .analysis import display_date
 from .parser import is_item_list, parse_item_list, read_export
 
 SUPPORTED_SUFFIXES = {".xls", ".xlsx"}
@@ -102,6 +103,7 @@ def remove_other_item_catalogs(conn: sqlite3.Connection, folder: Path, keep: str
             continue
         conn.execute("DELETE FROM watched_files WHERE filename = ?", (name,))
 
+
 # Every item list imported is also kept, dated, under
 # uploads/item_lists/<FY>/item_list_<date>.<ext> — but only the last six
 # months of them: the rename log in the database already remembers every
@@ -123,7 +125,7 @@ def archive_item_list(
     st = dest.stat()
     db.upsert_watched_file(
         conn, rel, st.st_size, int(st.st_mtime), None, ITEM_LIST_STATUS,
-        f"Item list dated {as_of.isoformat()}, kept for the record (the last 6 months are kept).",
+        f"Item list dated {display_date(as_of)}, kept for the record (the last 6 months are kept).",
     )  # fmt: skip
     return rel
 
@@ -210,7 +212,7 @@ def _record_item_list(
             db.upsert_watched_file(conn, rel_name, filesize, mtime, None, "error", msg)
             return
         result.item_lists_imported.append((rel_name, meta.as_of.isoformat()))
-        detail = f"Imported as the current item list (dated {meta.as_of.isoformat()})."
+        detail = f"Imported as the current item list (dated {display_date(meta.as_of)})."
         # The list is in; keeping copies of the file is best-effort — a
         # locked file (antivirus, Excel) just means no copy this time.
         try:
@@ -220,7 +222,7 @@ def _record_item_list(
                 st = (folder / catalog_name).stat()
                 db.upsert_watched_file(
                     conn, catalog_name, st.st_size, int(st.st_mtime), None, ITEM_LIST_STATUS,
-                    f"The current item list (dated {meta.as_of.isoformat()}).",
+                    f"The current item list (dated {display_date(meta.as_of)}).",
                 )  # fmt: skip
             remove_other_item_catalogs(conn, folder, catalog_name)
             archive_item_list(conn, folder, path, meta.as_of, path.suffix)
@@ -228,11 +230,11 @@ def _record_item_list(
         except OSError as e:
             detail += f" (Couldn't keep a copy of the file: {e}.)"
     elif meta.as_of == current_as_of:
-        detail = f"The current item list (dated {meta.as_of.isoformat()})."
+        detail = f"The current item list (dated {display_date(meta.as_of)})."
     else:
         detail = (
-            f"An item list dated {meta.as_of.isoformat()} — older than the current one "
-            f"({current_as_of.isoformat()}), so kept for the record but not used."
+            f"An item list dated {display_date(meta.as_of)} — older than the current one "
+            f"({display_date(current_as_of)}), so kept for the record but not used."
         )
     if (folder / rel_name).exists():  # the prune above may have just removed it
         db.upsert_watched_file(conn, rel_name, filesize, mtime, None, ITEM_LIST_STATUS, detail)
@@ -365,8 +367,9 @@ def sync_folder(conn: sqlite3.Connection, folder: str) -> SyncResult:
                 mtime,
                 newer["report_id"],
                 "superseded",
-                f"Covers {period}, which overlaps {newer['period_start']} to "
-                f"{newer['period_end']} from {newer['filename']} — a more recently saved file, "
+                f"Covers {display_date(meta.period_start)} – {display_date(meta.period_end)}, which "
+                f"overlaps {display_date(newer['period_start'])} – {display_date(newer['period_end'])} "
+                f"from {newer['filename']} — a more recently saved file, "
                 "so that one is used instead. Delete this file if it's no longer needed.",
             )
             continue

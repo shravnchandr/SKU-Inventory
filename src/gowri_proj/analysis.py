@@ -910,6 +910,15 @@ class StatusHistoryPoint(TypedDict):
     dead_stock_unmeasurable: bool
 
 
+def display_date(d: date | str) -> str:
+    """Returns e.g. "1 Oct 2026": how a calendar date is written in messages people
+    read — the same format the pages use (fmtIsoDate). Takes a date or an
+    ISO string (as stored in the database)."""
+    if isinstance(d, str):
+        d = date.fromisoformat(d[:10])
+    return f"{d.day} {d.strftime('%b %Y')}"
+
+
 def _as_of_label(period_end: date) -> str:
     """Chart label for a point: "Aug 2026" for a report ending on a month's
     last day, "9 Aug 2026" for one ending mid-month (a partial month), so a

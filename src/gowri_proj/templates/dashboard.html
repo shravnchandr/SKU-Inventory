@@ -119,8 +119,9 @@
   .stat-tile-clickable:hover { background: var(--page); }
   .stat-tile-clickable.active { outline-color: var(--accent); background: var(--surface-2); }
   .card-head-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-  .segment-detail-controls { display: flex; justify-content: flex-end; margin: 8px 0; }
-  .segment-detail-controls a { border-color: var(--border); }
+  /* No search box here: count on the left, buttons pushed right. */
+  .segment-controls { justify-content: flex-start; margin-top: 10px; }
+  .segment-controls .row-count { margin-right: auto; }
   /* .segment-policy is defined once in base.html — shared with the SKU
      detail modal, which can open from any page, not just this one. */
 </style>
@@ -132,7 +133,6 @@
       <h1>Dashboard</h1>
       <div class="sub" id="hdr-sub"></div>
     </div>
-    <a class="btn" href="{{ url_for('reports') }}">Manage reports →</a>
   </div>
 
   <div class="move-strip" id="stale-strip" style="display:none"></div>
@@ -177,8 +177,8 @@ const DATA = JSON.parse(document.getElementById('data').textContent);
 // ---------- header ----------
 document.getElementById('hdr-sub').textContent =
   (DATA.meta.location ? DATA.meta.location + ' · ' : '') +
-  `As of ${DATA.meta.latest_period_end} · ${DATA.meta.report_count} report${DATA.meta.report_count === 1 ? '' : 's'} imported ` +
-  `(${DATA.meta.earliest_period_start} to ${DATA.meta.latest_period_end}) · ` +
+  `As of ${fmtIsoDate(DATA.meta.latest_period_end)} · ${DATA.meta.report_count} report${DATA.meta.report_count === 1 ? '' : 's'} imported ` +
+  `(${fmtIsoDate(DATA.meta.earliest_period_start)} – ${fmtIsoDate(DATA.meta.latest_period_end)}) · ` +
   `sales pace based on the trailing ${DATA.meta.trailing_days} days`;
 document.getElementById('footer-note').textContent =
   `${DATA.kpis.total_skus.toLocaleString('en-IN')} SKUs across ${DATA.kpis.total_brands.toLocaleString('en-IN')} brands`;
@@ -193,7 +193,7 @@ document.getElementById('footer-note').textContent =
   el.style.display = '';
   el.classList.add('move-strip-notice');
   el.innerHTML = `<span class="status-swatch" style="background:var(--status-warning)"></span>` +
-    `Your latest import covers up to ${fmtIsoDate(DATA.meta.latest_period_end, { dayPadded: false })} — ${fmtNum(days)} days ago, so these figures may be out of date. ` +
+    `Your latest import covers up to ${fmtIsoDate(DATA.meta.latest_period_end)} — ${fmtNum(days)} days ago, so these figures may be out of date. ` +
     `<a href="{{ url_for('reports') }}">Upload the next stock statement →</a>`;
 })();
 
@@ -332,8 +332,8 @@ panelsEl.innerHTML = TAB_DEFS.map((t, i) => `
     <div class="table-controls">
       <input class="search-input" type="search" placeholder="Search brand or SKU…" data-tab="${t.key}" />
       <span class="row-count" data-count="${t.key}"></span>
-      <button class="tab-btn show-all-btn" data-tab="${t.key}" type="button" style="display:none"></button>
-      <button class="tab-btn export-btn" data-tab="${t.key}" type="button">↓ Export CSV</button>
+      <button class="btn btn-sm show-all-btn" data-tab="${t.key}" type="button" style="display:none"></button>
+      <button class="btn btn-sm export-btn" data-tab="${t.key}" type="button">↓ Export CSV</button>
     </div>
     <div class="table-scroll">
       <table class="data-table" data-tab="${t.key}">
@@ -583,20 +583,24 @@ ensureRendered(TAB_DEFS[0].key);
     const rowsHtml = rows.length
       ? shown.map(segmentRowHtml).join('')
       : `<tr><td colspan="4" style="text-align:center;color:var(--text-muted);padding:20px">No SKUs in this segment right now.</td></tr>`;
-    const more = rows.length > ROW_LIMIT
-      ? `<div class="segment-detail-controls"><button class="tab-btn" type="button" id="segment-show-all">${showAll ? `Show first ${ROW_LIMIT}` : `Show all ${fmtNum(rows.length)}`}</button></div>`
+    // One controls bar above the table, like the action lists: count,
+    // Show all, Export CSV.
+    const showAllBtn = rows.length > ROW_LIMIT
+      ? `<button class="btn btn-sm" type="button" id="segment-show-all">${showAll ? `Show first ${ROW_LIMIT}` : `Show all ${fmtNum(rows.length)}`}</button>`
       : '';
     detailEl.innerHTML = `
       <div class="segment-policy"><strong>${meta.tier_label} · ${meta.movement_label}:</strong> ${escapeHtml(meta.policy)}</div>
-      <div class="segment-detail-controls">
-        <a class="tab-btn" href="${SEGMENT_CSV_URL}?tier=${encodeURIComponent(tier)}&movement=${encodeURIComponent(movement)}" download>↓ Export CSV (${fmtNum(rows.length)} SKUs)</a>
+      <div class="table-controls segment-controls">
+        <span class="row-count">${shown.length < rows.length ? `Showing ${fmtNum(shown.length)} of ${fmtNum(rows.length)}` : `${fmtNum(rows.length)} rows`}</span>
+        ${showAllBtn}
+        <a class="btn btn-sm" href="${SEGMENT_CSV_URL}?tier=${encodeURIComponent(tier)}&movement=${encodeURIComponent(movement)}" download>↓ Export CSV (${fmtNum(rows.length)} SKUs)</a>
       </div>
       <div class="table-scroll">
         <table class="data-table">
           <thead><tr><th>Brand</th><th>SKU</th><th>Value (₹)</th><th>Days cover</th></tr></thead>
           <tbody>${rowsHtml}</tbody>
         </table>
-      </div>${more}`;
+      </div>`;
     makeRowsClickable(detailEl.querySelector('tbody'), tr => openSkuDetail(tr.dataset.brand, tr.dataset.sku));
     document.getElementById('segment-show-all')?.addEventListener('click', () => renderSegment(meta, tier, movement, rows, !showAll));
   }

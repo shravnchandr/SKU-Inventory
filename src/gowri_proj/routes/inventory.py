@@ -67,6 +67,8 @@ def register(app: Flask, data: DataCache) -> None:
                 "sales": float(row["sales"]),
                 "days_of_cover": format_days_of_cover(row["days_of_cover"]),
                 "status": row["status"],
+                # Days the "Sold" figure covers, for its label ("Sold (90d)").
+                "trailing_days": int(summary.meta.trailing_days),
             }
         # Prefer the current snapshot's brand label over the query param —
         # it's the freshest known label for this sku, and the query param

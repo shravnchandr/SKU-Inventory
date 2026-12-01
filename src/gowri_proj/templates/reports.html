@@ -34,11 +34,6 @@
   .upload-item.warn .status { color: var(--status-warning-text); }
   .upload-item.err .status { color: var(--status-critical-text); }
 
-  table.reports-table { width: 100%; border-collapse: collapse; font-size: var(--text-md); }
-  table.reports-table th, table.reports-table td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--gridline); }
-  table.reports-table th { color: var(--text-muted); font-weight: 600; font-size: var(--text-sm); text-transform: uppercase; letter-spacing: 0.02em; }
-  table.reports-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
-  table.reports-table tbody tr:hover { background: var(--page); }
   .empty-note { color: var(--text-muted); font-size: var(--text-md); padding: 24px; text-align: center; }
 
   .onboarding { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; padding: 40px 20px; }
@@ -59,14 +54,9 @@
   .health-row .health-action:hover { background: var(--surface-2); color: var(--text-primary); }
   #health-pill.health-pill-clickable { cursor: pointer; }
 
-  table.problem-files th, table.problem-files td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--gridline); font-size: var(--text-base); }
-  table.problem-files th { color: var(--text-muted); font-weight: 600; font-size: var(--text-xs); }
 
   .catalog-summary { font-size: var(--text-md); color: var(--text-secondary); margin-bottom: 14px; }
   .catalog-warn { display: flex; align-items: flex-start; gap: 8px; font-size: var(--text-md); color: var(--status-warning-text); margin-top: 14px; }
-  table.unmatched-skus th, table.unmatched-skus td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--gridline); font-size: var(--text-base); }
-  table.unmatched-skus th { color: var(--text-muted); font-weight: 600; font-size: var(--text-xs); }
-  table.unmatched-skus td.num { text-align: right; font-variant-numeric: tabular-nums; }
   /* Each table sits in a .table-x box that scrolls sideways on its own —
      invisible on desktop, where they already fit. At phone width they get a
      floor instead of being squeezed to fit: left alone, the browser crushes
@@ -207,7 +197,7 @@ function renderReportsTable() {
           <span class="disclosure-icon" aria-hidden="true">▸</span>
         </summary>
         <div class="card-collapsible-body">
-          <div class="table-x"><table class="reports-table">
+          <div class="table-x"><table class="data-table table-text reports-table">
             <thead>
               <tr><th>Period</th><th class="num">Days</th><th class="num">SKUs</th><th>Source file</th><th>Imported</th><th></th></tr>
             </thead>
@@ -335,7 +325,7 @@ async function loadImportHealth({ cached = false } = {}) {
         rows.push(`<div class="health-row health-warn"><span class="icon">⚠</span> No report at all covers: ${escapeHtml(data.missing_months.join(', '))}</div>`);
       }
       data.coverage_gaps.forEach(g => {
-        rows.push(`<div class="health-row health-warn"><span class="icon">⚠</span> ${g.days}-day gap between reports: ${escapeHtml(g.gap_start)} to ${escapeHtml(g.gap_end)}</div>`);
+        rows.push(`<div class="health-row health-warn"><span class="icon">⚠</span> ${g.days}-day gap between reports: ${fmtIsoDate(g.gap_start)} – ${fmtIsoDate(g.gap_end)}</div>`);
       });
       gapsEl.innerHTML = rows.join('');
     }
@@ -346,7 +336,7 @@ async function loadImportHealth({ cached = false } = {}) {
     } else {
       problemsEl.innerHTML = `
         <div class="detail-section-title">Files rejected on the last scan</div>
-        <div class="table-x"><table class="problem-files" style="width:100%">
+        <div class="table-x"><table class="data-table table-text problem-files" style="width:100%">
           <thead><tr><th>File</th><th>Issue</th><th>Detail</th><th>When</th></tr></thead>
           <tbody>${data.problem_files.map(p => `
             <tr>
@@ -434,7 +424,7 @@ async function loadImportHealth({ cached = false } = {}) {
               <div style="text-align:right;margin-bottom:8px">
                 <a class="btn btn-sm" href="/api/sku-churn/export" download>↓ Export CSV${churnShownNote}</a>
               </div>
-              <div class="table-x"><table class="unmatched-skus" style="width:100%">
+              <div class="table-x"><table class="data-table table-text unmatched-skus" style="width:100%">
                 <thead><tr><th>Change</th><th>Brand</th><th>SKU</th><th class="num">Closing stock</th><th class="num">Value</th></tr></thead>
                 <tbody>${churnRows.map(r => `
                   <tr>
@@ -481,7 +471,7 @@ async function loadImportHealth({ cached = false } = {}) {
           ${quality.fingerprint ? `<button class="health-action" id="quality-dismiss" type="button"
             title="Hide this warning. It comes back on its own if a later import finds different issues.">Dismiss</button>` : ''}
         </div>
-        <div class="table-x"><table class="problem-files" style="width:100%; margin-top:8px">
+        <div class="table-x"><table class="data-table table-text problem-files" style="width:100%; margin-top:8px">
           <thead><tr><th>Brand</th><th>SKU</th><th>Period</th><th>Issue</th></tr></thead>
           <tbody>${quality.items.map(i => `
             <tr>
@@ -534,7 +524,7 @@ function renderCatalogCard(catalog, unmatched) {
 
   titleEl.textContent = 'Drag a refreshed item list here to replace it';
   // The list's own date ("Item List as on …").
-  const dated = catalog.as_of_from_file ? ` · list dated ${fmtIsoDate(catalog.as_of, { dayPadded: false })}` : '';
+  const dated = catalog.as_of_from_file ? ` · list dated ${fmtIsoDate(catalog.as_of)}` : '';
   statusEl.innerHTML = `<div class="catalog-summary">Last updated ${fmtDateTime(catalog.imported_at) || '–'}${dated} · ${catalog.item_count.toLocaleString('en-IN')} items</div>`;
 
   const total = unmatched.total || 0;
@@ -556,7 +546,7 @@ function renderCatalogCard(catalog, unmatched) {
         <div style="text-align:right;margin-bottom:8px">
           <a class="btn btn-sm" href="/api/unmatched-skus/export" download>↓ Export CSV${shownNote ? ` (all ${total.toLocaleString('en-IN')})` : ''}</a>
         </div>
-        <div class="table-x"><table class="unmatched-skus" style="width:100%">
+        <div class="table-x"><table class="data-table table-text unmatched-skus" style="width:100%">
           <thead><tr><th>Brand</th><th>SKU</th><th class="num">Closing stock</th><th class="num">Value</th></tr></thead>
           <tbody>${items.map(u => `
             <tr>
@@ -620,7 +610,7 @@ document.getElementById('refresh-btn')?.addEventListener('click', async (ev) => 
     // design (see sync.py) — but say so, or it looks like nothing happened.
     // A newer item list dropped straight into uploads/ is imported by a
     // rescan too — say which.
-    (data.item_lists_imported || []).forEach(([, asOf]) => toast(`Imported the item list dated ${asOf} from the uploads folder.`, 'success'));
+    (data.item_lists_imported || []).forEach(([, asOf]) => toast(`Imported the item list dated ${fmtIsoDate(asOf)} from the uploads folder.`, 'success'));
     const sup = (data.superseded || []).length;
     if (sup > 0) {
       toast(`${sup} older file${sup === 1 ? '' : 's'} skipped — overlapped by a more recently saved file. See Import health below.`);
@@ -700,7 +690,7 @@ setupDropzone({
     // this upload's own line (it stays put, unlike a toast), with what was
     // checked — the screenshot that comes back is then the diagnosis.
     if (data.warning) setTimeout(() => toast(data.warning), 800);
-    return `✓ ${data.period_start} to ${data.period_end} · ${data.sku_count.toLocaleString('en-IN')} SKUs` +
+    return `✓ ${fmtIsoDate(data.period_start)} – ${fmtIsoDate(data.period_end)} · ${data.sku_count.toLocaleString('en-IN')} SKUs` +
       (data.superseded_report_ids?.length
         ? ` (replaced ${data.superseded_report_ids.length} earlier report${data.superseded_report_ids.length === 1 ? '' : 's'} it overlapped)`
         : '') +

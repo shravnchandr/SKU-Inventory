@@ -485,11 +485,18 @@
   table.data-table th:nth-child(2), table.data-table td:nth-child(2) { text-align: left; }
   table.data-table td { font-variant-numeric: tabular-nums; color: var(--text-primary); }
   table.data-table th {
-    color: var(--text-muted); font-weight: 600; user-select: none;
+    color: var(--text-muted); font-weight: 600; font-size: var(--text-sm); user-select: none;
     position: sticky; top: 0; background: var(--surface-1);
   }
   /* Only sortable headers (they carry data-key) look clickable. */
   table.data-table th[data-key] { cursor: pointer; }
+  /* The one table style. Number grids (the default) right-align, with the
+     first two columns (brand, SKU) left; text-first lists — reports,
+     rejected files, renamed items — add .table-text (everything left,
+     numbers in .num). Replaces four near-copies that had drifted apart in
+     font size, padding and header style. */
+  table.data-table.table-text :is(th, td) { text-align: left; }
+  table.data-table :is(th, td).num { text-align: right; }
   table.data-table th.sorted::after { content: " " attr(data-dir); font-size: 0.7em; }
   table.data-table tbody tr:hover { background: var(--page); }
   table.data-table tbody tr.row-clickable { cursor: pointer; }
@@ -760,7 +767,9 @@ function escapeHtml(s) {
 const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 // "2026-04-01" -> "01 Apr 2026"; { dayPadded: false } -> "1 Apr 2026";
 // { monthOnly: true } -> "Apr 2026". '–' for anything unparseable.
-function fmtIsoDate(iso, { monthOnly = false, dayPadded = true } = {}) {
+// Every date on screen goes through this: "1 Oct 2026" (day unpadded, the
+// same everywhere — pages used to mix ISO, padded and unpadded dates).
+function fmtIsoDate(iso, { monthOnly = false, dayPadded = false } = {}) {
   const [y, m, d] = String(iso || '').slice(0, 10).split('-');
   const month = MONTHS_SHORT[Number(m) - 1];
   if (!y || !month || !d) return '–';
@@ -1030,7 +1039,7 @@ function openSkuDetail(brand, sku) {
         <div class="detail-kpis">
           <div class="stat-tile"><div class="label">Closing stock</div><div class="value">${fmtNum(c.closing_stock)}</div></div>
           <div class="stat-tile"><div class="label">Value</div><div class="value">${fmtINR(c.value)}</div></div>
-          <div class="stat-tile"><div class="label">Sold (trailing)</div><div class="value">${fmtNum(c.sales)}</div></div>
+          <div class="stat-tile"><div class="label">Sold (${c.trailing_days ? `${c.trailing_days}d` : 'trailing'})</div><div class="value">${fmtNum(c.sales)}</div></div>
           <div class="stat-tile"><div class="label">Days of cover</div><div class="value">${c.days_of_cover === null ? '∞' : fmtNum(c.days_of_cover)}</div></div>
         </div>`
       : `<div class="detail-kpis"><div class="stat-tile" style="grid-column:1/-1"><div class="label">Not in the most recent import</div><div class="value" style="font-size:var(--text-base);font-weight:400">Shown below is its history from earlier reports.</div></div></div>`;
