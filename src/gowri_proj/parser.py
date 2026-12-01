@@ -293,16 +293,26 @@ def _item_list_rows(raw: pd.DataFrame) -> pd.DataFrame:
     ).reset_index(drop=True)
 
 
-def parse_item_list(path: str, sheet_name: str = "Sheet2") -> tuple[pd.DataFrame, ItemListMeta]:
-    """Parse the "item list" POS export into a tidy, one-row-per-code DataFrame.
+def _has_banner(raw: pd.DataFrame, pattern: re.Pattern) -> bool:
+    return _scan_banner(raw, pattern)[2] is not None
 
-    Structurally similar to the stock statement (brand-header rows interspersed
-    with item rows) but a different shape entirely — this maps a stable internal
-    `code` to the *current* product name/brand/HSN for every item ever set up in
-    the system, which is what lets renamed/re-labeled SKUs in the monthly stock
-    statements be flagged rather than silently mismatched.
+
+def _item_list_sheet(path: str) -> str | int:
+    """Which sheet holds the item list: "Sheet2" (where the POS export puts
+    it) when that sheet has the banner, otherwise the first sheet — the same
+    two is_item_list() accepts, so a file it recognises is one this parses.
     """
-    raw = _read_excel_safely(path, sheet_name=sheet_name, header=None)
+    raw = _banner_rows(path, "Sheet2")
+    if raw is not None and _has_banner(raw, _ITEM_LIST_BANNER_RE):
+        return "Sheet2"
+    raw = _banner_rows(path, 0)
+    if raw is not None and _has_banner(raw, _ITEM_LIST_BANNER_RE):
+        return 0
+    return "Sheet2"  # neither: fail with the usual message for the expected sheet
+
+
+def item_list_from_raw(raw: pd.DataFrame) -> tuple[pd.DataFrame, ItemListMeta]:
+    """parse_item_list's work on an already-read sheet."""
     _require_min_columns(raw, IL_COL_LONG_NAME + 1, "item list")
     meta = parse_item_list_meta(raw)
 
@@ -310,6 +320,26 @@ def parse_item_list(path: str, sheet_name: str = "Sheet2") -> tuple[pd.DataFrame
     numeric_cols = ["mrp", "by_rate", "tax_pct"]
     df[numeric_cols] = df[numeric_cols].apply(pd.to_numeric, errors="coerce")
     return df, meta
+
+
+def parse_item_list(
+    path: str, sheet_name: str | int | None = None
+) -> tuple[pd.DataFrame, ItemListMeta]:
+    """Parse the "item list" POS export into a tidy, one-row-per-code DataFrame.
+
+    Structurally similar to the stock statement (brand-header rows interspersed
+    with item rows) but a different shape entirely — this maps a stable internal
+    `code` to the *current* product name/brand/HSN for every item ever set up in
+    the system, which is what lets renamed/re-labeled SKUs in the monthly stock
+    statements be flagged rather than silently mismatched.
+
+    With no `sheet_name`, reads "Sheet2" if that's where the list is, else
+    the first sheet. It used to read only "Sheet2", so a list re-saved onto
+    its first sheet passed is_item_list() and then failed to parse.
+    """
+    if sheet_name is None:
+        sheet_name = _item_list_sheet(path)
+    return item_list_from_raw(_read_excel_safely(path, sheet_name=sheet_name, header=None))
 
 
 def _stripped_text(col: pd.Series) -> pd.Series:
@@ -385,7 +415,39 @@ def _stock_statement_rows(raw: pd.DataFrame) -> pd.DataFrame:
 
 def parse_stock_statement(path: str) -> tuple[pd.DataFrame, ReportMeta]:
     """Parse the raw report into a tidy, one-row-per-SKU DataFrame plus metadata."""
+    return stock_statement_from_raw(load_raw(path))
+
+
+def read_export(path: str) -> tuple[str, pd.DataFrame, ReportMeta | ItemListMeta]:
+    """Read a file from the uploads folder as whichever export it is:
+    ("stock_statement", df, ReportMeta) or ("item_list", df, ItemListMeta).
+
+    Reads the first sheet once. An item list there (the real POS export
+    puts it on the first sheet) is parsed from that same read; before this,
+    a rescan read the whole 20,000-row list as a stock statement, failed,
+    sniffed it, then read it all again as an item list. An item list on a
+    later sheet is still found once the first sheet isn't a statement —
+    including one wide enough to pass the statement's column check, which
+    used to come back as "No reporting period found" instead.
+
+    Raises whatever parse_stock_statement would for a file that's neither.
+    """
     raw = load_raw(path)
+    if _has_banner(raw, _ITEM_LIST_BANNER_RE):
+        return ("item_list", *item_list_from_raw(raw))
+    try:
+        df, meta = stock_statement_from_raw(raw)
+    except Exception:
+        if is_item_list(path):
+            return ("item_list", *parse_item_list(path))
+        raise
+    if (not meta.period_start or not meta.period_end) and is_item_list(path):
+        return ("item_list", *parse_item_list(path))
+    return "stock_statement", df, meta
+
+
+def stock_statement_from_raw(raw: pd.DataFrame) -> tuple[pd.DataFrame, ReportMeta]:
+    """parse_stock_statement's work on an already-read sheet."""
     _require_min_columns(raw, COL_VALUE + 1, "stock statement")
     meta = parse_meta(raw)
 

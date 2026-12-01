@@ -23,7 +23,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from . import db
-from .parser import is_item_list, parse_item_list, parse_stock_statement
+from .parser import is_item_list, parse_item_list, read_export
 
 SUPPORTED_SUFFIXES = {".xls", ".xlsx"}
 DEFAULT_UPLOADS_DIR = "uploads"
@@ -76,8 +76,31 @@ class SyncResult:
 ITEM_LIST_STATUS = "item_list"
 
 # The current item list, always at this path in uploads/ (the Reports page
-# saves it here; a rescan that imports a newer one copies it here too).
+# saves it here; a rescan that imports a newer one copies it here too) —
+# with the extension of the file it came from (see item_catalog_filename).
 ITEM_CATALOG_FILENAME = "item_catalog.xlsx"
+_ITEM_CATALOG_NAMES = {f"item_catalog{suffix}" for suffix in SUPPORTED_SUFFIXES}
+
+
+def item_catalog_filename(suffix: str) -> str:
+    """Where the current item list is kept, for one with this extension:
+    item_catalog.xls for an .xls list, item_catalog.xlsx otherwise. Always
+    saving as .xlsx gave an .xls list a name that doesn't match its format,
+    which Excel warns about when someone opens it."""
+    return "item_catalog.xls" if suffix.lower() == ".xls" else ITEM_CATALOG_FILENAME
+
+
+def remove_other_item_catalogs(conn: sqlite3.Connection, folder: Path, keep: str) -> None:
+    """Delete the current-item-list file saved under the other extension, if
+    any (e.g. item_catalog.xlsx once an .xls list replaces it), so uploads/
+    never holds two "current" lists. Best-effort: a locked file stays and is
+    just noted as an older list on the next rescan."""
+    for name in _ITEM_CATALOG_NAMES - {keep}:
+        try:
+            (folder / name).unlink(missing_ok=True)
+        except OSError:
+            continue
+        conn.execute("DELETE FROM watched_files WHERE filename = ?", (name,))
 
 # Every item list imported is also kept, dated, under
 # uploads/item_lists/<FY>/item_list_<date>.<ext> — but only the last six
@@ -142,15 +165,23 @@ def prune_item_list_archive(conn: sqlite3.Connection, folder: Path) -> list[str]
 
 
 def _record_item_list(
-    conn, result: SyncResult, folder: Path, path: Path, rel_name: str, filesize: int, mtime: int
+    conn,
+    result: SyncResult,
+    folder: Path,
+    path: Path,
+    rel_name: str,
+    filesize: int,
+    mtime: int,
+    parsed=None,
 ) -> None:
     """An item list found in the folder: import it if it's newer than the
     current one (that's how one dropped straight into uploads/ gets used),
     otherwise just note it. Never replaces the current list with an older
-    one — the dated copies under item_lists/ are older by definition."""
+    one — the dated copies under item_lists/ are older by definition.
+    `parsed` is the (df, meta) already read, if the caller has it."""
     result.item_lists.append(rel_name)
     try:
-        df, meta = parse_item_list(str(path))
+        df, meta = parsed if parsed is not None else parse_item_list(str(path))
     except Exception as e:  # noqa: BLE001 — surfaced per-file, sync must not abort on one bad file
         result.errors.append((rel_name, str(e)))
         db.upsert_watched_file(conn, rel_name, filesize, mtime, None, "error", str(e))
@@ -183,13 +214,15 @@ def _record_item_list(
         # The list is in; keeping copies of the file is best-effort — a
         # locked file (antivirus, Excel) just means no copy this time.
         try:
-            if rel_name != ITEM_CATALOG_FILENAME:
-                shutil.copyfile(path, folder / ITEM_CATALOG_FILENAME)
-                st = (folder / ITEM_CATALOG_FILENAME).stat()
+            catalog_name = item_catalog_filename(path.suffix)
+            if rel_name != catalog_name:
+                shutil.copyfile(path, folder / catalog_name)
+                st = (folder / catalog_name).stat()
                 db.upsert_watched_file(
-                    conn, ITEM_CATALOG_FILENAME, st.st_size, int(st.st_mtime), None, ITEM_LIST_STATUS,
+                    conn, catalog_name, st.st_size, int(st.st_mtime), None, ITEM_LIST_STATUS,
                     f"The current item list (dated {meta.as_of.isoformat()}).",
                 )  # fmt: skip
+            remove_other_item_catalogs(conn, folder, catalog_name)
             archive_item_list(conn, folder, path, meta.as_of, path.suffix)
             prune_item_list_archive(conn, folder)
         except OSError as e:
@@ -243,18 +276,24 @@ def sync_folder(conn: sqlite3.Connection, folder: str) -> SyncResult:
                 result.unchanged.append(rel_name)
             continue
 
+        # The POS item list lives in uploads/ too (the Reports page saves it
+        # there). It's not a stock statement, so don't report it as a broken
+        # one: read_export tells the two apart from a single read.
         try:
-            df, meta = parse_stock_statement(str(path))
+            kind, df, meta = read_export(str(path))
         except Exception as e:  # noqa: BLE001 — surfaced per-file, sync must not abort on one bad file
-            # The POS item list lives in uploads/ too (the Reports page saves
-            # it there). It's not a stock statement, so don't report it as a
-            # broken one. Only checked once a file has failed to read as a
-            # statement — checking every file up front read each one twice.
+            # An item list that failed to parse is reported as that, with
+            # its own error, rather than as a broken stock statement.
             if is_item_list(str(path)):
                 _record_item_list(conn, result, folder_path, path, rel_name, filesize, mtime)
                 continue
             result.errors.append((rel_name, str(e)))
             db.upsert_watched_file(conn, rel_name, filesize, mtime, None, "error", str(e))
+            continue
+        if kind == "item_list":
+            _record_item_list(
+                conn, result, folder_path, path, rel_name, filesize, mtime, parsed=(df, meta)
+            )
             continue
 
         if not meta.period_start or not meta.period_end:
