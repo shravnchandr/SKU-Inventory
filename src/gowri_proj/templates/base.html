@@ -541,13 +541,15 @@ const safeStorage = {
 // Reports/Settings pages otherwise never need to pay for up front.
 // Also called by the Review page after each decision, so the count stays
 // current without a reload.
-function refreshReviewBadge() {
+function setReviewBadge(pending) {
   const badge = document.getElementById('nav-review-badge');
   if (!badge) return;
-  api({{ url_for('api_review_count') | tojson }}).then(d => {
-    badge.hidden = !(d && d.pending > 0);
-    if (!badge.hidden) badge.textContent = d.pending.toLocaleString('en-IN');
-  }).catch(() => {});
+  badge.hidden = !(pending > 0);
+  if (!badge.hidden) badge.textContent = pending.toLocaleString('en-IN');
+}
+function refreshReviewBadge() {
+  if (!document.getElementById('nav-review-badge')) return;
+  api({{ url_for('api_review_count') | tojson }}).then(d => setReviewBadge(d && d.pending)).catch(() => {});
 }
 setTimeout(refreshReviewBadge, 300);
 

@@ -295,7 +295,15 @@ async function decideRename(r, act, btn) {
       renames.local.set(key, act);
     }
     renderRenames();
-    refreshReviewBadge();
+    // Counted here rather than asked of the server: a decision changes the
+    // name grouping, so /api/review-count would rebuild it on every click
+    // (~1 s on real data, overlapping when deciding quickly by keyboard).
+    // Other tabs can change the count in ways only the server knows (a
+    // split can create new suggestions) — the badge is refreshed from the
+    // server on the next tab switch, as the list itself is.
+    if (renames.tab === 'pending') {
+      setReviewBadge(renames.data.pending.filter(p => !renames.local.has(renameKey(p.old_name, p.new_name))).length);
+    }
   } catch (e) {
     toast(e.message, 'error');
     btn.disabled = false;
