@@ -554,19 +554,30 @@ class InventorySummary:
     enriched: pd.DataFrame = field(repr=False)
 
 
-def summarize_history(
-    all_entries: pd.DataFrame,
-    trailing_days_target: int = TRAILING_DAYS_TARGET,
-    dead_stock_days: int = DEAD_STOCK_DAYS,
-    low_stock_days: int = LOW_STOCK_DAYS,
-    overstock_days: int = OVERSTOCK_DAYS,
-    value_tier_a_pct: float = VALUE_TIER_A_PCT,
-    value_tier_b_pct: float = VALUE_TIER_B_PCT,
-) -> InventorySummary:
-    """Build the full inventory summary from every imported report.
+@dataclass
+class _Snapshot:
+    """Every current SKU classified as of the latest report in some set of
+    entries — the part summarize_history and status_history share."""
 
-    ``all_entries`` is the output of ``db.load_all_entries``: one row per
-    (report, SKU), with report period columns joined in.
+    reports: pd.DataFrame
+    latest: pd.Series
+    merged: pd.DataFrame
+    trailing_days: int
+    trailing_window_gaps: list
+
+
+def _classify_snapshot(
+    all_entries: pd.DataFrame,
+    trailing_days_target: int,
+    dead_stock_days: int,
+    low_stock_days: int,
+    overstock_days: int,
+) -> _Snapshot:
+    """The status of every SKU in the latest report: summarize_history's
+    classification, on its own. summarize_history builds the leaderboards,
+    tables, value segments and trend on top of it; status_history only
+    needs this for each past month — it used to run all of
+    summarize_history per month and discard most of it.
     """
     reports = (
         all_entries[
@@ -742,6 +753,28 @@ def summarize_history(
             "trailing_other_issue": "other_issue",
         }
     )
+    return _Snapshot(reports, latest, merged, trailing_days, trailing_window_gaps)
+
+
+def summarize_history(
+    all_entries: pd.DataFrame,
+    trailing_days_target: int = TRAILING_DAYS_TARGET,
+    dead_stock_days: int = DEAD_STOCK_DAYS,
+    low_stock_days: int = LOW_STOCK_DAYS,
+    overstock_days: int = OVERSTOCK_DAYS,
+    value_tier_a_pct: float = VALUE_TIER_A_PCT,
+    value_tier_b_pct: float = VALUE_TIER_B_PCT,
+) -> InventorySummary:
+    """Build the full inventory summary from every imported report.
+
+    ``all_entries`` is the output of ``db.load_all_entries``: one row per
+    (report, SKU), with report period columns joined in.
+    """
+    snap = _classify_snapshot(
+        all_entries, trailing_days_target, dead_stock_days, low_stock_days, overstock_days
+    )
+    reports, latest, merged = snap.reports, snap.latest, snap.merged
+    trailing_days, trailing_window_gaps = snap.trailing_days, snap.trailing_window_gaps
 
     status_counts = merged["status"].value_counts().to_dict()
     status_values = merged.groupby("status")["value"].sum().to_dict()
@@ -898,14 +931,16 @@ def status_history(
     """How the dashboard's status breakdown (and its on-hand totals) looked
     at each past month: one point per calendar month, oldest first.
 
-    Each point is literally summarize_history() run over only the reports
-    that existed as of that month's last report, as if it were the latest
-    import. Deliberately not a separate re-implementation of the status
-    rules: that would be a second copy of the classification to keep in
-    sync, and the moment the two drifted the history chart's latest point
-    would stop matching the dashboard right above it. Reusing the real thing
-    makes the latest point identical by construction (it's run on the exact
-    same all_entries).
+    Each point is summarize_history()'s own classification
+    (_classify_snapshot) run over only the reports that existed as of that
+    month's last report, as if it were the latest import. Deliberately not a
+    separate re-implementation of the status rules: that would be a second
+    copy of the classification to keep in sync, and the moment the two
+    drifted the history chart's latest point would stop matching the
+    dashboard right above it. Sharing the code makes the latest point
+    identical by construction (it's run on the exact same all_entries).
+    Only the classification runs per month, not the leaderboards, tables,
+    value segments and trend summarize_history builds on top of it.
 
     Re-judged with *today's* thresholds, not whatever Settings said back
     then (which isn't recorded anywhere): a consistent yardstick across the
@@ -926,14 +961,8 @@ def status_history(
     month_ends = reports.groupby(reports["period_end"].dt.to_period("M"))["period_end"].max()
     earliest_start = reports["period_start"].min()
     latest_end = reports["period_end"].max()
-    kwargs = {
-        "trailing_days_target": trailing_days_target,
-        "dead_stock_days": dead_stock_days,
-        "low_stock_days": low_stock_days,
-        "overstock_days": overstock_days,
-        "value_tier_a_pct": value_tier_a_pct,
-        "value_tier_b_pct": value_tier_b_pct,
-    }
+    # value_tier_a_pct/value_tier_b_pct are accepted (callers pass every
+    # setting) but don't affect a status, so they aren't used here.
 
     points: list[StatusHistoryPoint] = []
     for as_of in month_ends.sort_values():
@@ -943,19 +972,24 @@ def status_history(
         entries = (
             all_entries if as_of == latest_end else all_entries[all_entries["period_end"] <= as_of]
         )
-        s = summarize_history(entries, **kwargs)
+        snap = _classify_snapshot(
+            entries, trailing_days_target, dead_stock_days, low_stock_days, overstock_days
+        )
+        merged = snap.merged
+        status_counts = merged["status"].value_counts().to_dict()
+        status_values = merged.groupby("status")["value"].sum().to_dict()
         points.append(
             {
                 "as_of": as_of.date().isoformat(),
                 "label": _as_of_label(as_of.date()),
-                "status_counts": {st: int(s.status_counts.get(st, 0)) for st in STATUS_ORDER},
+                "status_counts": {st: int(status_counts.get(st, 0)) for st in STATUS_ORDER},
                 "status_values": {
-                    st: round(float(s.status_values.get(st, 0.0)), 2) for st in STATUS_ORDER
+                    st: round(float(status_values.get(st, 0.0)), 2) for st in STATUS_ORDER
                 },
-                "total_skus": int(s.total_skus),
-                "total_value": round(s.total_value, 2),
-                "total_units": round(s.total_units, 0),
-                "short_sales_window": s.meta.trailing_days < trailing_days_target,
+                "total_skus": len(merged),
+                "total_value": round(float(merged["value"].sum()), 2),
+                "total_units": round(float(merged["closing_stock"].sum()), 0),
+                "short_sales_window": snap.trailing_days < trailing_days_target,
                 "dead_stock_unmeasurable": (as_of - earliest_start).days + 1 < dead_stock_days,
             }
         )

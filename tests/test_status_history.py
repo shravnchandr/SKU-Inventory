@@ -203,3 +203,15 @@ def test_dashboard_has_history_buttons_and_clickable_kpis(client):
     assert "/api/status-history" in html
     assert "history-btn" in html
     assert 'data-history="${k.history}"' in html
+
+
+def test_only_the_classification_runs_per_month(entries, monkeypatch):
+    # Not all of summarize_history (tables, segments, trend), which the
+    # history chart throws away — the points still match it (tests above).
+    from src.gowri_proj import analysis
+
+    def boom(*a, **k):
+        raise AssertionError("status_history ran the full summary")
+
+    monkeypatch.setattr(analysis, "summarize_history", boom)
+    assert len(analysis.status_history(entries)) > 1
