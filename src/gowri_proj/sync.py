@@ -315,7 +315,7 @@ def sync_folder(conn: sqlite3.Connection, folder: str) -> SyncResult:
         # an unchanged file is then skipped on every later scan, and if that
         # winning report is ever removed or replaced, delete_report clears
         # this fingerprint too, so the file gets reconsidered.
-        newer = db.find_newer_overlapping_source(conn, meta, mtime)
+        newer = db.find_newer_overlapping_source(conn, meta, mtime, rel_name)
         if newer is not None:
             period = f"{meta.period_start.isoformat()} to {meta.period_end.isoformat()}"
             result.superseded.append((rel_name, period, newer["filename"]))

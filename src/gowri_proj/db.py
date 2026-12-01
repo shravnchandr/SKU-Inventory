@@ -559,7 +559,7 @@ def upsert_watched_file(
 
 
 def find_newer_overlapping_source(
-    conn: sqlite3.Connection, meta: ReportMeta, mtime: int
+    conn: sqlite3.Connection, meta: ReportMeta, mtime: int, filename: str | None = None
 ) -> sqlite3.Row | None:
     """The already-imported report that overlaps `meta` (exact-period
     matches excluded, same as find_overlapping_reports) and came from a
@@ -579,21 +579,28 @@ def find_newer_overlapping_source(
     via the CLI's `import` from outside uploads/) has no saved-at time to
     compare against, so it never counts as newer here — the scan's file
     replaces it, exactly as before this check existed.
+
+    Two files saved in the same second (copied or unzipped together, or
+    synced down by OneDrive/Google Drive) have equal mtimes, so "newer"
+    alone can't pick one: each replaced the other in turn and every rescan
+    re-imported both. A tie goes to the report ending later, then the one
+    covering more days, then the filename sorting first — any fixed rule
+    works, as long as both files agree on the same winner. `filename` (this
+    file's own name) keeps a file from being superseded by its own older
+    report.
     """
+    end, start = meta.period_end.isoformat(), meta.period_start.isoformat()
     conn.row_factory = sqlite3.Row
     row = conn.execute(
         "SELECT r.id AS report_id, r.period_start, r.period_end, w.filename, w.mtime "
         "FROM reports r JOIN watched_files w ON w.report_id = r.id AND w.status = 'imported' "
         "WHERE r.period_start <= ? AND r.period_end >= ? AND NOT (r.period_start = ? AND r.period_end = ?) "
-        "AND w.mtime > ? "
-        "ORDER BY w.mtime DESC LIMIT 1",
-        (
-            meta.period_end.isoformat(),
-            meta.period_start.isoformat(),
-            meta.period_start.isoformat(),
-            meta.period_end.isoformat(),
-            mtime,
-        ),
+        "AND w.filename IS NOT ? "
+        "AND (w.mtime > ? OR (w.mtime = ? AND ("
+        "  r.period_end > ? OR (r.period_end = ? AND (r.period_start < ? "
+        "  OR (r.period_start = ? AND w.filename < ?)))))) "
+        "ORDER BY w.mtime DESC, r.period_end DESC, r.period_start ASC, w.filename ASC LIMIT 1",
+        (end, start, start, end, filename, mtime, mtime, end, end, start, start, filename or ""),
     ).fetchone()
     conn.row_factory = None
     return row
