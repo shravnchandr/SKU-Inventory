@@ -29,7 +29,7 @@
   <div class="card">
     <h2>Stock health thresholds</h2>
     <div class="card-sub">
-      These four numbers drive every status bucket on the dashboard. The command-line tool
+      These numbers decide every status and value tier on the dashboard. The command-line tool
       reads the same values by default — pass a CLI flag for a one-off override without changing this.
     </div>
     <form class="settings-form" id="settings-form">
@@ -47,8 +47,9 @@
         <label for="dead_stock_days">Dead stock — days since last activity</label>
         <input type="number" id="dead_stock_days" name="dead_stock_days" min="1" max="3650" value="{{ settings.dead_stock_days }}" required />
         <div class="help">
-          A SKU is flagged <b>dead stock</b> once this many days have passed with no sales since its
-          last purchase (or since it was first tracked, if it's never been purchased).
+          A SKU with stock on hand is flagged <b>dead stock</b> once this many days pass with nothing
+          sold and nothing received (a purchase, free goods or a transfer in) — the clock restarts on
+          whichever happened last.
         </div>
       </div>
       <div class="field">
@@ -141,7 +142,7 @@ document.getElementById('settings-form').addEventListener('submit', async (ev) =
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
-    toast('Settings saved — the dashboard will reflect these on next load.', 'success');
+    toast('Settings saved.', 'success');
     document.getElementById('settings-updated').textContent = `Last changed ${fmtDateTime(saved.updated_at)}`;
   } catch (e) {
     toast(e.message, 'error');

@@ -410,6 +410,13 @@
 const DATA = JSON.parse(document.getElementById('data').textContent);
 const fmtINR = n => '₹' + Number(n).toLocaleString('en-IN', {maximumFractionDigits: 0});
 const fmtNum = n => Number(n).toLocaleString('en-IN', {maximumFractionDigits: 0});
+// "1 Oct 2026" from an ISO date string — same format as the web app's
+// fmtIsoDate (read from the text, so no timezone can shift the day).
+const fmtIsoDate = iso => {
+  const [y, m, d] = String(iso || '').slice(0, 10).split('-');
+  const month = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][Number(m) - 1];
+  return y && month && d ? `${Number(d)} ${month} ${y}` : '–';
+};
 
 // Brand/SKU names come from an uploaded spreadsheet — never trust them when
 // building HTML with template strings + innerHTML.
@@ -446,8 +453,8 @@ function escapeHtml(s) {
 document.getElementById('hdr-title').textContent = (DATA.meta.company || 'Inventory') + ' — Inventory Dashboard';
 document.getElementById('hdr-sub').textContent =
   (DATA.meta.location ? DATA.meta.location + ' · ' : '') +
-  `As of ${DATA.meta.latest_period_end} · ${DATA.meta.report_count} report${DATA.meta.report_count === 1 ? '' : 's'} imported ` +
-  `(${DATA.meta.earliest_period_start} to ${DATA.meta.latest_period_end}) · ` +
+  `As of ${fmtIsoDate(DATA.meta.latest_period_end)} · ${DATA.meta.report_count} report${DATA.meta.report_count === 1 ? '' : 's'} imported ` +
+  `(${fmtIsoDate(DATA.meta.earliest_period_start)} – ${fmtIsoDate(DATA.meta.latest_period_end)}) · ` +
   `sales pace based on the trailing ${DATA.meta.trailing_days} days`;
 document.getElementById('footer-note').textContent =
   `Generated locally from imported stock statements · ${DATA.kpis.total_skus.toLocaleString('en-IN')} SKUs across ${DATA.kpis.total_brands.toLocaleString('en-IN')} brands`;

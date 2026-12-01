@@ -18,10 +18,7 @@
     flex: 1; min-width: 200px; background: var(--page); border: 1px solid var(--border);
     color: var(--text-primary); border-radius: var(--radius-sm); padding: 6px 10px; font-size: var(--text-base); font-family: inherit;
   }
-  table.renames { width: 100%; border-collapse: collapse; }
-  table.renames th, table.renames td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--gridline); font-size: var(--text-base); vertical-align: middle; }
-  table.renames th { color: var(--text-muted); font-weight: 600; font-size: var(--text-xs); }
-  table.renames td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  table.renames td.num, table.renames td.nowrap { white-space: nowrap; }
   table.renames td.actions { white-space: nowrap; text-align: right; }
   table.renames .btn + .btn { margin-left: 6px; }
   table.renames tr.decided td { color: var(--text-muted); }
@@ -47,7 +44,6 @@
       <h1>Review</h1>
       <div class="sub">Renamed items — confirm which names are the same product</div>
     </div>
-    <a class="btn" href="{{ url_for('reports') }}">Reports →</a>
   </div>
 
   <div class="card" id="card-renames">
@@ -151,13 +147,13 @@ function renderRenames() {
   if (!rows.length) {
     table = `<div class="renames-empty">${renames.filter ? 'No matches.' : empty}</div>`;
   } else if (renames.tab === 'pending') {
-    table = `<table class="renames"><thead><tr><th>Brand</th><th>Old name</th><th>New name</th><th>Renamed</th><th class="num">Stock carried</th><th></th></tr></thead><tbody>${page.map((r, i) => {
+    table = `<table class="data-table table-text renames"><thead><tr><th>Brand</th><th>Old name</th><th>New name</th><th>Renamed</th><th class="num">Stock carried</th><th></th></tr></thead><tbody>${page.map((r, i) => {
       const done = renames.local.get(renameKey(r.old_name, r.new_name));
       return `<tr data-i="${i}"${done ? ' class="decided"' : ''}>
         <td>${escapeHtml(r.brand || '–')}</td>
         <td>${nameDiffHtml(r.old_name, r.new_name)}</td>
         <td>${nameDiffHtml(r.new_name, r.old_name)}</td>
-        <td>${escapeHtml(fmtIsoDate(r.period_start, { monthOnly: true }))}</td>
+        <td class="nowrap">${escapeHtml(fmtIsoDate(r.period_start, { monthOnly: true }))}</td>
         <td class="num">${fmtNum(r.stock)}</td>
         <td class="actions">${done
           ? `${done === 'merge' ? 'Merged ✓' : 'Kept separate'} <button class="btn btn-sm" data-act="undo" type="button">Undo</button>`
@@ -165,7 +161,7 @@ function renderRenames() {
       </tr>`;
     }).join('')}</tbody></table>`;
   } else if (renames.tab === 'merged') {
-    table = `<table class="renames"><thead><tr><th>Name</th><th>Same item as</th><th>How</th><th></th></tr></thead><tbody>${page.map((r, i) => {
+    table = `<table class="data-table table-text renames"><thead><tr><th>Name</th><th>Same item as</th><th>How</th><th></th></tr></thead><tbody>${page.map((r, i) => {
       const done = renames.local.get(renameKey(r.old_name, r.new_name));
       return `<tr data-i="${i}"${done ? ' class="decided"' : ''}>
         <td>${nameDiffHtml(r.old_name, r.new_name)}</td>
@@ -177,7 +173,7 @@ function renderRenames() {
       </tr>`;
     }).join('')}</tbody></table>`;
   } else {
-    table = `<table class="renames"><thead><tr><th>Name</th><th>Other name</th><th>Your decision</th><th>When</th><th></th></tr></thead><tbody>${page.map((r, i) => {
+    table = `<table class="data-table table-text renames"><thead><tr><th>Name</th><th>Other name</th><th>Your decision</th><th>When</th><th></th></tr></thead><tbody>${page.map((r, i) => {
       const undone = renames.local.get(renameKey(r.old_name, r.new_name)) === 'undone';
       const label = r.decision === 'merge' ? 'Same item' : 'Different items';
       const note = r.effect && r.effect !== 'merged' && r.effect !== 'kept separate' ? ` <span style="color:var(--text-muted)">(${escapeHtml(r.effect)})</span>` : '';

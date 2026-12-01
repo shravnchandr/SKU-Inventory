@@ -11,6 +11,7 @@ from flask import Flask, jsonify, request
 
 from .. import db
 from ..analysis import (
+    display_date,
     find_data_quality_issues,
     find_import_gaps,
     find_sku_churn,
@@ -217,9 +218,10 @@ def register(app: Flask, data: DataCache) -> None:
                 old_report = db.find_reused_filename_conflict(conn, known, meta)
                 if old_report is not None:
                     return jsonify(
-                        error=f"This filename previously represented {old_report['period_start']} to "
-                        f"{old_report['period_end']}; this upload is for {meta.period_start} to "
-                        f"{meta.period_end}. That old report is still in the database — remove it on the "
+                        error=f"This filename previously represented "
+                        f"{display_date(old_report['period_start'])} – {display_date(old_report['period_end'])}; "
+                        f"this upload is for {display_date(meta.period_start)} – "
+                        f"{display_date(meta.period_end)}. That old report is still in the database — remove it on the "
                         f"Reports page first if this new file is correct, then re-upload."
                     ), 409
 
@@ -228,7 +230,7 @@ def register(app: Flask, data: DataCache) -> None:
                     known is None or known["report_id"] != existing_report_id
                 ):
                     return jsonify(
-                        error=f"That period ({meta.period_start} to {meta.period_end}) is already imported "
+                        error=f"That period ({display_date(meta.period_start)} – {display_date(meta.period_end)}) is already imported "
                         f"under a different filename."
                     ), 409
 
