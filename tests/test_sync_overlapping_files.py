@@ -152,3 +152,30 @@ def test_a_report_with_no_file_fingerprint_is_still_replaced_as_before(tmp_path)
         _write(tmp_path / "partial.xlsx", "01/Aug/2026", "09/Aug/2026", "2020-01-01T00:00")
         sync_folder(conn, str(tmp_path))
         assert _reports(conn) == [("2026-08-01", "2026-08-09", "partial.xlsx")]
+
+
+def _same_second_pair(folder):
+    # Copied/unzipped together: identical mtimes. The partial file sorts first.
+    _write(folder / "a_partial.xlsx", "01/Aug/2026", "17/Aug/2026", "2026-09-01T10:00")
+    _write(folder / "b_full.xlsx", "01/Aug/2026", "31/Aug/2026", "2026-09-01T10:00")
+
+
+def test_same_second_files_settle_instead_of_reimporting_forever(tmp_path):
+    _same_second_pair(tmp_path)
+    with db.connect(str(tmp_path / "test.db")) as conn:
+        sync_folder(conn, str(tmp_path))
+        for _ in range(3):
+            again = sync_folder(conn, str(tmp_path))
+            assert again.imported == []
+        # The tie goes to the report that ends later.
+        assert _reports(conn) == [("2026-08-01", "2026-08-31", "b_full.xlsx")]
+
+
+def test_same_second_tie_picks_the_same_winner_in_either_name_order(tmp_path):
+    _write(tmp_path / "a_full.xlsx", "01/Aug/2026", "31/Aug/2026", "2026-09-01T10:00")
+    _write(tmp_path / "b_partial.xlsx", "01/Aug/2026", "17/Aug/2026", "2026-09-01T10:00")
+    with db.connect(str(tmp_path / "test.db")) as conn:
+        first = sync_folder(conn, str(tmp_path))
+        assert [r[0] for r in first.superseded] == ["b_partial.xlsx"]
+        assert sync_folder(conn, str(tmp_path)).imported == []
+        assert _reports(conn) == [("2026-08-01", "2026-08-31", "a_full.xlsx")]
