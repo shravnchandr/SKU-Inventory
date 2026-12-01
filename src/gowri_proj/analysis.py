@@ -733,7 +733,9 @@ def summarize_history(
         ["brand", "sku", "sales", "value"]
     ]
 
-    def subset(status: str, sort_col: str, extra_cols: list[str] | None = None) -> pd.DataFrame:
+    def subset(
+        status: str, sort_col: str, extra_cols: list[str] | None = None, ascending: bool = False
+    ) -> pd.DataFrame:
         cols = [
             "brand",
             "sku",
@@ -746,7 +748,7 @@ def summarize_history(
         ]
         cols = cols + (extra_cols or [])
         s = merged[merged["status"] == status][cols]
-        return s.sort_values(sort_col, ascending=False)
+        return s.sort_values(sort_col, ascending=ascending)
 
     dead_stock_df = subset("dead_stock", "value", extra_cols=["days_since_activity"])
     dead_stock_aging = _dead_stock_aging(dead_stock_df)
@@ -819,7 +821,11 @@ def summarize_history(
         top_skus_by_value=top_skus_by_value,
         top_skus_by_sales=top_skus_by_sales,
         out_of_stock=subset("out_of_stock", "value"),
-        low_stock=subset("low_stock", "days_of_cover"),
+        # Fewest days of cover first: the most urgent item goes at the top. It
+        # used to be sorted descending like the value-ranked lists, which put
+        # the 0.3-days-left item at the bottom of the Excel exports (the web
+        # UI re-sorts client-side, so only the downloads showed it).
+        low_stock=subset("low_stock", "days_of_cover", ascending=True),
         dead_stock=dead_stock_df,
         overstock=subset("overstock", "value"),
         dead_stock_aging=dead_stock_aging,
