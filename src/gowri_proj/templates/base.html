@@ -1150,7 +1150,7 @@ function openSkuDetail(brand, sku) {
       <div class="detail-eyebrow">${(data.brand || brand)
         ? `<button class="link-btn" type="button" data-open-brand="${escapeHtml(data.brand || brand)}" title="See every item from this brand">${escapeHtml(data.brand || brand)} ›</button>`
         : ''}</div>
-      <div class="detail-title">${escapeHtml(sku)} ${c ? statusBadgeHtml(c.status) : ''}</div>
+      <div class="detail-title">${escapeHtml(data.sku || sku)} ${c ? statusBadgeHtml(c.status) : ''}</div>
       ${aliases}
       ${kpis}
       ${segment}
@@ -1168,7 +1168,7 @@ function openSkuDetail(brand, sku) {
               ${extraIn.map(c => `<td>${fmtNum(h[c.key])}</td>`).join('')}
               <td>${fmtNum(h.sales)}</td>
               ${extraOut.map(c => `<td>${fmtNum(h[c.key])}</td>`).join('')}
-              <td>${unbalanced(h) ? `<span class="unbalanced" title="Opening + everything in − everything out doesn't equal closing (off by ${fmtNum(h.balance_diff)}) — as reported in the source file">⚠ </span>` : ''}${fmtNum(h.closing_stock)}</td>
+              <td>${unbalanced(h) ? `<span class="unbalanced" title="Opening + everything in − everything out doesn't equal closing (off by ${Number(h.balance_diff).toLocaleString('en-IN', { maximumFractionDigits: 2 })}) — as reported in the source file">⚠ </span>` : ''}${fmtNum(h.closing_stock)}</td>
               <td>${fmtINR(h.value)}</td>
             </tr>`).join('')}
           </tbody>

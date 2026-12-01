@@ -48,3 +48,30 @@ def test_reports_tables_and_review_names_are_clickable():
 
 def test_sku_popup_brand_opens_the_brand():
     assert "data-open-brand=" in (T / "base.html").read_text()
+
+
+def test_popup_names_the_item_it_resolved_to_and_its_brand(tmp_path):
+    # An old name resolves to the item it's joined under — the response's
+    # sku is that name (the popup's title), and an item no longer stocked
+    # still gets its brand when the caller passed none.
+    path = str(tmp_path / "t.db")
+    with db.connect(path) as conn:
+        db.import_report(
+            conn,
+            pd.DataFrame([_row("AMLOKIND 5MG TAB", 5, 5), _row("GONE TAB", 3, 0)]),
+            ReportMeta("T", "C", date(2026, 5, 1), date(2026, 5, 31)),
+            "may.xls",
+        )
+        db.import_report(conn, pd.DataFrame([_row("AMLOKIND 5MG TAB (NON)", 5, 5)]),
+                         ReportMeta("T", "C", date(2026, 6, 1), date(2026, 6, 30)), "jun.xls")  # fmt: skip
+    c = create_app(db_path=path, uploads_dir=str(tmp_path / "u")).test_client()
+    old = c.get("/api/sku-detail?sku=AMLOKIND%205MG%20TAB").get_json()
+    assert old["sku"] != "AMLOKIND 5MG TAB" and "AMLOKIND 5MG TAB" in old["aliases"]
+    gone = c.get("/api/sku-detail?sku=GONE%20TAB").get_json()
+    assert gone["current"] is None and gone["brand"] == "BRAND"
+
+
+def test_popup_title_uses_the_resolved_name():
+    assert (
+        '<div class="detail-title">${escapeHtml(data.sku || sku)}' in (T / "base.html").read_text()
+    )
