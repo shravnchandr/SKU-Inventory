@@ -856,7 +856,17 @@ def get_name_change_map(conn: sqlite3.Connection) -> dict[str, str]:
     mapping: dict[str, str] = {}
     for old_name, new_name in rows:
         mapping[old_name] = new_name
-    return mapping
+    # A pair someone marked "separate" on the Review page isn't a rename,
+    # even if the item list once moved a code from one name to the other —
+    # their decision overrides codes everywhere else (identity.resolve), so
+    # "likely renames" mustn't keep suggesting it.
+    separate = {
+        frozenset(pair)
+        for pair in conn.execute(
+            "SELECT old_name, new_name FROM sku_merge_decisions WHERE decision = 'separate'"
+        )
+    }
+    return {o: n for o, n in mapping.items() if frozenset((o, n)) not in separate}
 
 
 class CatalogMeta(TypedDict):
