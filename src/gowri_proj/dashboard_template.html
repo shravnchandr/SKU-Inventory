@@ -194,7 +194,7 @@
   .line-chart-wrap { position: relative; }
   .line-chart-wrap svg { width: 100%; height: auto; display: block; overflow: visible; }
   .lc-gridline { stroke: var(--gridline); stroke-width: 1; }
-  .lc-axis-label { fill: var(--text-muted); font-size: 9px; }
+  .lc-axis-label { fill: var(--text-muted); font-size: 10px; }
   .lc-line { fill: none; stroke-width: 2; }
   .lc-dot { stroke-width: 2; stroke: var(--surface-1); }
   .lc-crosshair { stroke: var(--baseline); stroke-width: 1; stroke-dasharray: 3 3; opacity: 0; pointer-events: none; }
@@ -324,9 +324,11 @@
   table.data-table th:nth-child(2), table.data-table td:nth-child(2) { text-align: left; }
   table.data-table td { font-variant-numeric: tabular-nums; color: var(--text-primary); }
   table.data-table th {
-    color: var(--text-muted); font-weight: 600; cursor: pointer; user-select: none;
+    color: var(--text-muted); font-weight: 600; user-select: none;
     position: sticky; top: 0; background: var(--surface-1);
   }
+  /* Only sortable headers (they carry data-key) look clickable. */
+  table.data-table th[data-key] { cursor: pointer; }
   table.data-table th.sorted::after { content: " " attr(data-dir); font-size: 0.7em; }
   table.data-table tbody tr:hover { background: var(--page); }
   .table-scroll { max-height: 420px; overflow: auto; border: 1px solid var(--gridline); border-radius: var(--radius-md); }
@@ -418,6 +420,19 @@
 const DATA = JSON.parse(document.getElementById('data').textContent);
 const fmtINR = n => '₹' + Number(n).toLocaleString('en-IN', {maximumFractionDigits: 0});
 const fmtNum = n => Number(n).toLocaleString('en-IN', {maximumFractionDigits: 0});
+// Short forms for chart axes ("₹1.43 Cr", "3.2 L") — same as the web app's.
+const fmtINRShort = n => {
+  const a = Math.abs(Number(n)), sign = Number(n) < 0 ? '−' : '';
+  if (a >= 1e7) return `${sign}₹${(a / 1e7).toFixed(2)} Cr`;
+  if (a >= 1e5) return `${sign}₹${(a / 1e5).toFixed(1)} L`;
+  return sign + '₹' + Math.round(a).toLocaleString('en-IN');
+};
+const fmtNumShort = n => {
+  const a = Math.abs(Number(n)), sign = Number(n) < 0 ? '−' : '';
+  if (a >= 1e7) return `${sign}${(a / 1e7).toFixed(2)} Cr`;
+  if (a >= 1e5) return `${sign}${(a / 1e5).toFixed(1)} L`;
+  return sign + Math.round(a).toLocaleString('en-IN');
+};
 // "1 Oct 2026" from an ISO date string — same format as the web app's
 // fmtIsoDate (read from the text, so no timezone can shift the day).
 const fmtIsoDate = iso => {
@@ -601,7 +616,7 @@ function renderLineChart(containerId, { labels, series, yFormat, showLegend }) {
     const v = (yMax / gridCount) * i;
     const y = yAt(v);
     return `<line class="lc-gridline" x1="${pad.left}" x2="${W - pad.right}" y1="${y}" y2="${y}" />` +
-      `<text class="lc-axis-label" x="${pad.left - 8}" y="${y + 3}" text-anchor="end">${yFormat(v)}</text>`;
+      `<text class="lc-axis-label" x="${pad.left - 8}" y="${y + 3}" text-anchor="end">${(yFormat === fmtINR ? fmtINRShort : yFormat === fmtNum ? fmtNumShort : yFormat)(v)}</text>`;
   }).join('');
 
   const labelStep = n > 7 ? Math.ceil(n / 7) : 1;
