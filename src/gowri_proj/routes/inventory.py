@@ -50,6 +50,12 @@ def register(app: Flask, data: DataCache) -> None:
         all_entries, summary, _ = get_current_data()
         if summary is None:
             return jsonify(error="No data imported yet."), 404
+        # A name as it appeared in a file (Reports' data-quality list, the
+        # Review page) may since have been joined up under a newer one: show
+        # the item it belongs to now, whose history includes it.
+        resolution = current_identity()
+        if resolution is not None:
+            sku = resolution.display_name.get(sku, sku)
         history = sku_history(all_entries, sku)
         if not history:
             return jsonify(error="No history found for that SKU."), 404
@@ -75,7 +81,6 @@ def register(app: Flask, data: DataCache) -> None:
         # may be stale (see the comment on current_rows above).
         display_brand = current_rows.iloc[0]["brand"] if not current_rows.empty else brand
         value_segment = _value_segment_for(summary, sku)
-        resolution = current_identity()
         return jsonify(
             _sanitize(
                 {
