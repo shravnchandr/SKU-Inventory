@@ -59,7 +59,9 @@ def register(app: Flask, data: DataCache) -> None:
         _, summary, thresholds = get_current_data()
         if summary is None:
             return redirect(url_for("reports"))
-        payload = _sanitize(build_payload(summary, None, thresholds))
+        payload = _sanitize(
+            build_payload(summary, None, thresholds, include_segment_skus=False)
+        )
         # How old the newest data is, as of today on this computer — kept
         # out of build_payload (which stays a pure function of the data) and
         # added here, where "today" means something.

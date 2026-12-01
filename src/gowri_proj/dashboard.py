@@ -133,6 +133,22 @@ def _table_columns(trailing_days: int) -> list[tuple[str, str]]:
     ]
 
 
+SEGMENT_ROW_COLUMNS = ["brand", "sku", "value", "days_of_cover", "tier", "movement"]
+
+
+def segment_rows(
+    summary: InventorySummary, tier: str | None = None, movement: str | None = None
+) -> list[dict]:
+    """Value-segment rows as the Dashboard's tile table shows them, highest
+    value first: all of them, or one tile's. Only the columns the page
+    reads (it never used status or segment, which were sent anyway)."""
+    segs = summary.value_segment_skus
+    if tier is not None:
+        segs = segs[(segs["tier"] == tier) & (segs["movement"] == movement)]
+    segs = segs.sort_values(["value", "sku"], ascending=[False, True])
+    return _round_records(segs[SEGMENT_ROW_COLUMNS])
+
+
 def _round_records(df: pd.DataFrame) -> list[dict]:
     if df.empty:
         return []
@@ -182,8 +198,15 @@ def build_payload(
     quality_issues: list[dict] | None = None,
     thresholds: ThresholdValues | None = None,
     include_tables: bool = True,
+    include_segment_skus: bool = True,
 ) -> dict:
     """Build the full page payload.
+
+    ``include_segment_skus=False`` leaves out value_segment_skus, every
+    stocked SKU with its segment (~2.5MB on real data — most of the
+    dashboard page). The web Dashboard fetches one tile's rows when it's
+    clicked (segment_rows, /api/value-segments) instead; the standalone CLI
+    export has no server to ask, so it keeps the default.
 
     ``include_tables=False`` skips the row-level SKU tables (out_of_stock/
     low_stock/dead_stock/overstock — the biggest thing in this payload by
@@ -237,7 +260,9 @@ def build_payload(
         }
         for s in summary.value_segments
     ]
-    value_segment_skus = _round_records(summary.value_segment_skus) if include_tables else []
+    value_segment_skus = (
+        segment_rows(summary) if include_tables and include_segment_skus else []
+    )
 
     trend = summary.trend
 

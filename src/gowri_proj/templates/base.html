@@ -738,14 +738,31 @@ const fmtNum = n => Number(n).toLocaleString('en-IN', {maximumFractionDigits: 0}
 // tables, the value-segments detail table, a brand's SKU list) goes through
 // this instead of wiring click alone, so tab+Enter/Space works everywhere
 // a click does.
-function makeRowsClickable(rows, onActivate) {
-  rows.forEach(tr => {
+//
+// Takes the element holding the rows (a tbody, a popup body) and listens
+// there once, rather than adding two listeners to every row: a 3,000-row
+// value-segment table meant 6,000 listeners, re-added on every redraw.
+// Call it again after redrawing the rows (it only updates what's needed).
+function makeRowsClickable(container, onActivate) {
+  container.querySelectorAll('tr.row-clickable').forEach(tr => {
     tr.tabIndex = 0;
     tr.setAttribute('role', 'button');
-    tr.addEventListener('click', () => onActivate(tr));
-    tr.addEventListener('keydown', e => {
-      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onActivate(tr); }
-    });
+  });
+  container._onRowActivate = onActivate;
+  if (container._rowsDelegated) return;
+  container._rowsDelegated = true;
+  const rowFor = e => {
+    const tr = e.target.closest && e.target.closest('tr.row-clickable');
+    return tr && container.contains(tr) ? tr : null;
+  };
+  container.addEventListener('click', e => {
+    const tr = rowFor(e);
+    if (tr) container._onRowActivate(tr);
+  });
+  container.addEventListener('keydown', e => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const tr = rowFor(e);
+    if (tr) { e.preventDefault(); container._onRowActivate(tr); }
   });
 }
 
@@ -1050,7 +1067,7 @@ function openBrandDetail(brand) {
         </table>
       </div>`;
 
-    makeRowsClickable(body.querySelectorAll('tr.row-clickable'), tr => openSkuDetail(brand, tr.dataset.sku));
+    makeRowsClickable(body, tr => openSkuDetail(brand, tr.dataset.sku));
 
     if (data.history.length >= 2) {
       const color = 'var(--series-1)';
