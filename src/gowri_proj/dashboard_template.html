@@ -823,12 +823,31 @@ statusTabsEl.querySelectorAll('.status-item-clickable').forEach(el => {
 if (DATA.dead_stock_aging) {
   const labels = { '90-179': '90–179 days', '180-364': '180–364 days', '365-729': '1–2 years', '730+': '2+ years' };
   const agingEl = document.getElementById('dead-stock-aging');
-  agingEl.innerHTML = DATA.dead_stock_aging.map(d => `
-    <div class="stat-tile">
+  const aging = DATA.dead_stock_aging;
+  // A tile narrows the Dead stock table to that range; click it again to clear.
+  agingEl.innerHTML = aging.map((d, i) => `
+    <div class="stat-tile stat-tile-clickable" data-aging="${i}" tabindex="0" role="button" aria-pressed="false"
+         title="Show only these in the Dead stock list">
       <div class="label">${labels[d.bucket] || d.bucket.replace('-', '–') + ' days'}</div>
       <div class="value">${fmtNum(d.count)} SKUs</div>
       <div class="sub">${fmtINR(d.value)}</div>
     </div>`).join('');
+  const setAging = i => {
+    const st = state.dead_stock;
+    st.aging = st.aging === aging[i] ? null : aging[i];
+    st.showAll = false;
+    agingEl.querySelectorAll('[data-aging]').forEach(t => {
+      const on = st.aging === aging[Number(t.dataset.aging)];
+      t.classList.toggle('active', on);
+      t.setAttribute('aria-pressed', String(on));
+    });
+    renderTable('dead_stock');
+  };
+  agingEl.addEventListener('click', e => { const t = e.target.closest('[data-aging]'); if (t) setAging(Number(t.dataset.aging)); });
+  agingEl.addEventListener('keydown', e => {
+    const t = e.target.closest('[data-aging]');
+    if (t && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setAging(Number(t.dataset.aging)); }
+  });
 }
 
 // ---------- value segments (ABC x movement) ----------
@@ -900,6 +919,11 @@ function getFilteredSortedRows(key) {
   let rows = !q ? all : all.filter(r =>
     (r.brand || '').toLowerCase().includes(q) || (r.sku || '').toLowerCase().includes(q)
   );
+  // Dead stock narrowed to one aging tile (see the dead-stock aging block).
+  if (st.aging) {
+    const { min_days: lo, max_days: hi } = st.aging;
+    rows = rows.filter(r => r.days_since_activity >= lo && (hi === null || r.days_since_activity < hi));
+  }
   rows = rows.slice().sort((a, b) => {
     const av = a[st.sortKey], bv = b[st.sortKey];
     // A missing value (no brand, ∞ days of cover) sorts last either way —

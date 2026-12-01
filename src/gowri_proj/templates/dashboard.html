@@ -130,6 +130,8 @@
   .stat-tile-clickable { cursor: pointer; transition: background var(--transition-fast), outline-color var(--transition-fast); outline: 2px solid transparent; outline-offset: -2px; }
   .stat-tile-clickable:hover { background: var(--page); }
   .stat-tile-clickable.active { outline-color: var(--accent); background: var(--surface-2); }
+  .aging-filter-note { grid-column: 1 / -1; font-size: var(--text-sm); color: var(--text-secondary); }
+  .aging-filter-note .link-btn { color: var(--accent-text); font-weight: 600; }
   .card-head-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
   /* No search box here: count on the left, buttons pushed right. */
   .segment-controls { justify-content: flex-start; margin-top: 10px; }
@@ -414,6 +416,11 @@ function getFilteredSortedRows(key) {
   let rows = !q ? all : all.filter(r =>
     (r.brand || '').toLowerCase().includes(q) || (r.sku || '').toLowerCase().includes(q)
   );
+  // Dead stock narrowed to one aging tile (see the dead-stock aging block).
+  if (st.aging) {
+    const { min_days: lo, max_days: hi } = st.aging;
+    rows = rows.filter(r => r.days_since_activity >= lo && (hi === null || r.days_since_activity < hi));
+  }
   rows = rows.slice().sort((a, b) => {
     const av = a[st.sortKey], bv = b[st.sortKey];
     // A missing value (no brand, ∞ days of cover) sorts last either way —
@@ -430,11 +437,12 @@ function getFilteredSortedRows(key) {
 
 function emptyStateHtml(key) {
   const def = TAB_DEFS.find(t => t.key === key);
-  const hasQuery = state[key].query.trim() !== '';
+  const hasQuery = state[key].query.trim() !== '' || !!state[key].aging;
   const hasAnyRows = DATA.tables[key].length > 0;
   const colCount = colsFor(key).length;
   if (hasAnyRows && hasQuery) {
-    return `<tr><td colspan="${colCount}" style="text-align:center;color:var(--text-muted);padding:20px">No rows match "${escapeHtml(state[key].query)}".</td></tr>`;
+    const what = state[key].query.trim() ? `"${escapeHtml(state[key].query)}"` : 'this aging range';
+    return `<tr><td colspan="${colCount}" style="text-align:center;color:var(--text-muted);padding:20px">No rows match ${what}.</td></tr>`;
   }
   return `<tr><td colspan="${colCount}" style="text-align:center;color:var(--status-good-text);padding:20px">✓ ${def.emptyGood}</td></tr>`;
 }
@@ -548,12 +556,45 @@ ensureRendered(TAB_DEFS[0].key);
   if (!aging) return;
   const labels = { '90-179': '90–179 days', '180-364': '180–364 days', '365-729': '1–2 years', '730+': '2+ years' };
   const el = document.getElementById('dead-stock-aging');
-  el.innerHTML = aging.map(d => `
-    <div class="stat-tile">
-      <div class="label">${labels[d.bucket] || d.bucket.replace('-', '–') + ' days'}</div>
+  const labelOf = d => labels[d.bucket] || d.bucket.replace('-', '–') + ' days';
+  // A tile narrows the Dead stock table below to that range (click it
+  // again, or "Show all", to clear) — e.g. everything dead 2+ years, ready
+  // to export for distributor returns.
+  el.innerHTML = aging.map((d, i) => `
+    <div class="stat-tile stat-tile-clickable" data-aging="${i}" tabindex="0" role="button" aria-pressed="false"
+         title="Show only these in the Dead stock list">
+      <div class="label">${labelOf(d)}</div>
       <div class="value">${fmtNum(d.count)} SKUs</div>
       <div class="sub">${fmtINR(d.value)}</div>
-    </div>`).join('');
+    </div>`).join('') +
+    `<div class="aging-filter-note" id="aging-filter-note" hidden></div>`;
+  const note = document.getElementById('aging-filter-note');
+  function setAging(i) {
+    const st = state.dead_stock;
+    st.aging = i === null || st.aging === aging[i] ? null : aging[i];
+    st.showAll = false;
+    el.querySelectorAll('[data-aging]').forEach(t => {
+      const on = st.aging === aging[Number(t.dataset.aging)];
+      t.classList.toggle('active', on);
+      t.setAttribute('aria-pressed', String(on));
+    });
+    note.hidden = !st.aging;
+    if (st.aging) {
+      note.innerHTML = `Dead stock list shows only <strong>${escapeHtml(labelOf(st.aging))}</strong> — Export CSV exports just these. ` +
+        `<button class="link-btn" type="button" id="aging-clear">Show all dead stock</button>`;
+      document.getElementById('aging-clear').addEventListener('click', () => setAging(null));
+    }
+    ensureRendered('dead_stock');
+    renderTable('dead_stock');
+  }
+  el.addEventListener('click', e => {
+    const t = e.target.closest('[data-aging]');
+    if (t) setAging(Number(t.dataset.aging));
+  });
+  el.addEventListener('keydown', e => {
+    const t = e.target.closest('[data-aging]');
+    if (t && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setAging(Number(t.dataset.aging)); }
+  });
 })();
 
 // ---------- value segments (ABC x movement) ----------
