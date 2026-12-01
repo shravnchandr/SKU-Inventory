@@ -29,9 +29,14 @@ def register(app: Flask, data: DataCache) -> None:
         values = {}
         for field_name in day_fields + pct_fields:
             raw = body.get(field_name)
+            # int() alone accepted true/false (as 1/0) and quietly cut 15.9
+            # down to 15. A whole-valued float (15.0) or numeric string is
+            # still fine.
             try:
+                if isinstance(raw, bool) or (isinstance(raw, float) and not raw.is_integer()):
+                    raise ValueError
                 value = int(raw)
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 return jsonify(error=f"'{field_name}' must be a whole number."), 400
             if field_name in day_fields:
                 if not (THRESHOLD_DAYS_MIN <= value <= THRESHOLD_DAYS_MAX):
