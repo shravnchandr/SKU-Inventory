@@ -273,6 +273,9 @@
   }
   .move-strip-urgent .status-swatch { width: 11px; height: 11px; }
   .move-strip-urgent strong { font-weight: 700; }
+  /* The counts are links to their lists, but read as the sentence's text. */
+  .move-strip a.move-strip-count { color: inherit; font-weight: inherit; text-decoration: underline; text-decoration-color: var(--baseline); text-underline-offset: 3px; }
+  .move-strip a.move-strip-count:hover { text-decoration-color: currentColor; }
   .move-strip-notice { border-left: 4px solid var(--status-warning); }
 
   /* ---------- collapsible card (bare — no persistence in this offline file, ---------- */
@@ -501,11 +504,23 @@ document.getElementById('kpi-row').innerHTML = kpis.map(k =>
       `<span class="move-strip-text">Nothing urgent — no SKUs out of stock or running low.</span>`;
   } else {
     const parts = [];
-    if (oos > 0) parts.push(`<strong>${fmtNum(oos)}</strong> out of stock`);
-    if (low > 0) parts.push(`<strong>${fmtNum(low)}</strong> low stock`);
+    // Each count opens its own list (tab) and scrolls to it; "review
+    // below" opens the first. Plain #action-hero jumps used to land on
+    // whichever tab happened to be showing.
+    const goTab = (key, html) => `<a href="#action-hero" class="move-strip-count" data-go-tab="${key}">${html}</a>`;
+    if (oos > 0) parts.push(goTab('out_of_stock', `<strong>${fmtNum(oos)}</strong> out of stock`));
+    if (low > 0) parts.push(goTab('low_stock', `<strong>${fmtNum(low)}</strong> low stock`));
     el.classList.add('move-strip-urgent');
     el.innerHTML = `<span class="status-swatch" style="background:var(--status-critical)"></span>` +
-      `<span class="move-strip-text">${parts.join(', ')} — <a href="#action-hero">review below ↓</a></span>`;
+      `<span class="move-strip-text">${parts.join(', ')} — ` +
+      `<a href="#action-hero" data-go-tab="${oos > 0 ? 'out_of_stock' : 'low_stock'}">review below ↓</a></span>`;
+    el.addEventListener('click', e => {
+      const a = e.target.closest('[data-go-tab]');
+      if (!a) return;
+      e.preventDefault();
+      selectTab(a.dataset.goTab);
+      document.getElementById('action-hero').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
   }
 })();
 
