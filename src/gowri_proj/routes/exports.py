@@ -7,6 +7,8 @@ from flask import Flask, Response, jsonify, request
 from ..dashboard import (
     SEGMENT_MOVEMENT_LABELS,
     SEGMENT_TIER_LABELS,
+    _sanitize,
+    segment_rows,
 )
 from ..datacache import DataCache
 from ..excel_export import (
@@ -52,6 +54,20 @@ def register(app: Flask, data: DataCache) -> None:
             mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             headers={"Content-Disposition": f'attachment; filename="{filename}"'},
         )
+
+    @app.get("/api/value-segments")
+    def api_value_segment_rows():
+        """One value-segment tile's SKUs, for the Dashboard's tile table —
+        fetched on click rather than embedding every stocked SKU in the
+        page (see build_payload's include_segment_skus)."""
+        tier = request.args.get("tier", "")
+        movement = request.args.get("movement", "")
+        if tier not in SEGMENT_TIER_LABELS or movement not in SEGMENT_MOVEMENT_LABELS:
+            return jsonify(error="Unknown value segment."), 400
+        _, summary, _ = get_current_data()
+        if summary is None:
+            return jsonify(error="No reports imported yet."), 404
+        return jsonify(rows=_sanitize(segment_rows(summary, tier, movement)))
 
     @app.get("/api/value-segments/export.csv")
     def api_value_segment_export_csv():
