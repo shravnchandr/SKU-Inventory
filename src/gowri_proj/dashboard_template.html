@@ -786,7 +786,7 @@ if (DATA.dead_stock_aging) {
   const agingEl = document.getElementById('dead-stock-aging');
   agingEl.innerHTML = DATA.dead_stock_aging.map(d => `
     <div class="stat-tile">
-      <div class="label">${labels[d.bucket] || d.bucket}</div>
+      <div class="label">${labels[d.bucket] || d.bucket.replace('-', '–') + ' days'}</div>
       <div class="value">${fmtNum(d.count)} SKUs</div>
       <div class="sub">${fmtINR(d.value)}</div>
     </div>`).join('');
