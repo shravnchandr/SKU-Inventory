@@ -248,15 +248,19 @@ function isQualityDismissed(quality) {
 }
 function setQualityDismissed(quality, dismissed) {
   safeStorage.set(QUALITY_DISMISS_KEY, dismissed ? quality.fingerprint : '');
-  loadImportHealth();
+  // Only this browser's dismissal changed, not the data: redraw from the
+  // last answer instead of asking the server to recompute it all.
+  loadImportHealth({ cached: true });
 }
 
-async function loadImportHealth() {
+let lastImportHealth = null;
+async function loadImportHealth({ cached = false } = {}) {
   const healthCard = document.getElementById('health-card');
   const pill = document.getElementById('health-pill');
   if (!healthCard) return;
   try {
-    const data = await api('/api/import-health');
+    const data = cached && lastImportHealth ? lastImportHealth : await api('/api/import-health');
+    lastImportHealth = data;
     const churn = data.sku_churn || {
       new_skus: [], new_total: 0, vanished_skus: [], vanished_total: 0,
       likely_renames: [], renames_total: 0, previous_period_end: null,
