@@ -30,9 +30,9 @@
     color: var(--text-muted); flex: 0 1 auto; min-width: 0;
     display: flex; align-items: center; gap: 6px; white-space: normal; word-break: break-word;
   }
-  .upload-item.ok .status { color: var(--status-good); }
-  .upload-item.warn .status { color: var(--status-warning); }
-  .upload-item.err .status { color: var(--status-critical); }
+  .upload-item.ok .status { color: var(--status-good-text); }
+  .upload-item.warn .status { color: var(--status-warning-text); }
+  .upload-item.err .status { color: var(--status-critical-text); }
 
   table.reports-table { width: 100%; border-collapse: collapse; font-size: var(--text-md); }
   table.reports-table th, table.reports-table td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--gridline); }
@@ -48,8 +48,8 @@
   .health-row { display: flex; align-items: center; gap: 8px; font-size: var(--text-md); padding: 8px 0; border-bottom: 1px solid var(--gridline); }
   .health-row:last-child { border-bottom: none; }
   .health-row .icon { flex: 0 0 auto; }
-  .health-ok { color: var(--status-good); }
-  .health-warn { color: var(--status-warning); }
+  .health-ok { color: var(--status-good-text); }
+  .health-warn { color: var(--status-warning-text); }
   .health-muted { color: var(--text-muted); }
   .health-row .health-action {
     margin-left: auto; flex: 0 0 auto; border: 1px solid var(--border); background: var(--surface-1);
@@ -63,7 +63,7 @@
   table.problem-files th { color: var(--text-muted); font-weight: 600; font-size: var(--text-xs); }
 
   .catalog-summary { font-size: var(--text-md); color: var(--text-secondary); margin-bottom: 14px; }
-  .catalog-warn { display: flex; align-items: flex-start; gap: 8px; font-size: var(--text-md); color: var(--status-warning); margin-top: 14px; }
+  .catalog-warn { display: flex; align-items: flex-start; gap: 8px; font-size: var(--text-md); color: var(--status-warning-text); margin-top: 14px; }
   table.unmatched-skus th, table.unmatched-skus td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--gridline); font-size: var(--text-base); }
   table.unmatched-skus th { color: var(--text-muted); font-weight: 600; font-size: var(--text-xs); }
   table.unmatched-skus td.num { text-align: right; font-variant-numeric: tabular-nums; }
@@ -300,6 +300,7 @@ async function loadImportHealth({ cached = false } = {}) {
     pill.removeAttribute('tabindex');
     if (!hasGaps && !hasProblems && !hasChurn && !hasUnmatched && !hasQuality && !hasPendingRenames && !itemListReminder) {
       pill.style.background = 'var(--status-good)';
+      pill.style.color = 'var(--on-status-good)';
       pill.textContent = '✓ Import health good';
       healthCard.style.display = 'none';
       // The dismissed warning was the only thing left, so the whole card is
@@ -315,6 +316,7 @@ async function loadImportHealth({ cached = false } = {}) {
       }
     } else {
       pill.style.background = 'var(--status-warning)';
+      pill.style.color = 'var(--on-status-warning)';
       pill.textContent = `⚠ ${issueCount} issue${issueCount === 1 ? '' : 's'}`;
       healthCard.style.display = '';
     }
@@ -349,7 +351,7 @@ async function loadImportHealth({ cached = false } = {}) {
           <tbody>${data.problem_files.map(p => `
             <tr>
               <td>${escapeHtml(p.filename)}</td>
-              <td><span class="status-badge" style="background:var(--status-serious)">${escapeHtml(p.status.replace(/_/g, ' '))}</span></td>
+              <td><span class="status-badge" style="background:var(--status-serious);color:var(--on-status-serious)">${escapeHtml(p.status.replace(/_/g, ' '))}</span></td>
               <td>${escapeHtml(p.detail || '–')}</td>
               <td>${fmtDateTime(p.checked_at) || '–'}</td>
             </tr>`).join('')}
@@ -430,7 +432,7 @@ async function loadImportHealth({ cached = false } = {}) {
             </summary>
             <div class="card-collapsible-body">
               <div style="text-align:right;margin-bottom:8px">
-                <a class="btn btn-sm" href="/api/sku-churn/export" download>⭳ Export CSV${churnShownNote}</a>
+                <a class="btn btn-sm" href="/api/sku-churn/export" download>↓ Export CSV${churnShownNote}</a>
               </div>
               <div class="table-x"><table class="unmatched-skus" style="width:100%">
                 <thead><tr><th>Change</th><th>Brand</th><th>SKU</th><th class="num">Closing stock</th><th class="num">Value</th></tr></thead>
@@ -501,6 +503,7 @@ async function loadImportHealth({ cached = false } = {}) {
     // it before this (both hid the pill entirely).
     pill.style.display = '';
     pill.style.background = 'var(--status-critical)';
+    pill.style.color = 'var(--on-status-critical)';
     pill.textContent = `⚠ Couldn't check import health`;
     pill.title = e.message;
     healthCard.style.display = 'none';
@@ -551,7 +554,7 @@ function renderCatalogCard(catalog, unmatched) {
       </summary>
       <div class="card-collapsible-body">
         <div style="text-align:right;margin-bottom:8px">
-          <a class="btn btn-sm" href="/api/unmatched-skus/export" download>⭳ Export CSV${shownNote ? ` (all ${total.toLocaleString('en-IN')})` : ''}</a>
+          <a class="btn btn-sm" href="/api/unmatched-skus/export" download>↓ Export CSV${shownNote ? ` (all ${total.toLocaleString('en-IN')})` : ''}</a>
         </div>
         <div class="table-x"><table class="unmatched-skus" style="width:100%">
           <thead><tr><th>Brand</th><th>SKU</th><th class="num">Closing stock</th><th class="num">Value</th></tr></thead>

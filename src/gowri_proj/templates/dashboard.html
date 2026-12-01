@@ -25,7 +25,7 @@
     border-radius: var(--radius-lg); padding: 10px 16px; font-size: var(--text-md);
   }
   .move-strip .status-swatch { width: 8px; height: 8px; }
-  .move-strip a { color: var(--accent); font-weight: 600; text-decoration: none; }
+  .move-strip a { color: var(--accent-text); font-weight: 600; text-decoration: none; }
   .move-strip a:hover { color: var(--accent-hover); }
 
   /* The one place this app deliberately breaks its own quiet, uniform
@@ -71,7 +71,9 @@
   /* The "Healthy" row — informational only, no tab to switch to. Shares
      .status-item's box model with the clickable rows so all 5 rows stay a
      consistent height. */
-  .status-item-static { opacity: 0.65; }
+  /* Healthy/Returned: quieter bars, but text kept at full contrast
+     (dimming the whole row put the blurb near 2:1). */
+  .status-item-static .status-track { opacity: 0.65; }
 
   /* "History" opener on each status row — a separate button, not the row
      itself, because clicking a row already means "switch to this tab". */
@@ -118,7 +120,7 @@
   .stat-tile-clickable.active { outline-color: var(--accent); background: var(--surface-2); }
   .card-head-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
   .segment-detail-controls { display: flex; justify-content: flex-end; margin: 8px 0; }
-  .segment-detail-controls a { text-decoration: none; border-color: var(--border); }
+  .segment-detail-controls a { border-color: var(--border); }
   /* .segment-policy is defined once in base.html — shared with the SKU
      detail modal, which can open from any page, not just this one. */
 </style>
@@ -144,7 +146,7 @@
   <div class="card" id="action-hero">
     <div class="card-head-row">
       <h2>Action lists</h2>
-      <a class="btn" id="action-lists-download" href="{{ url_for('api_action_lists_export_xlsx') }}" download>⭳ Download all lists (Excel)</a>
+      <a class="btn" id="action-lists-download" href="{{ url_for('api_action_lists_export_xlsx') }}" download>↓ Download all lists (Excel)</a>
     </div>
     <div class="card-sub">Search across brand or SKU name; click a column to sort.</div>
     <div class="status-list" id="status-tabs"></div>
@@ -154,7 +156,7 @@
   <div class="card" id="card-value-segments">
     <div class="card-head-row">
       <h2>Value segments (ABC × movement)</h2>
-      <a class="btn" id="value-segments-download" href="{{ url_for('api_value_segments_export_xlsx') }}" download>⭳ Download all (Excel)</a>
+      <a class="btn" id="value-segments-download" href="{{ url_for('api_value_segments_export_xlsx') }}" download>↓ Download all (Excel)</a>
     </div>
     <div class="card-sub" id="value-segments-sub"></div>
     <div id="value-segment-groups"></div>
@@ -331,7 +333,7 @@ panelsEl.innerHTML = TAB_DEFS.map((t, i) => `
       <input class="search-input" type="search" placeholder="Search brand or SKU…" data-tab="${t.key}" />
       <span class="row-count" data-count="${t.key}"></span>
       <button class="tab-btn show-all-btn" data-tab="${t.key}" type="button" style="display:none"></button>
-      <button class="tab-btn export-btn" data-tab="${t.key}" type="button">⭳ Export CSV</button>
+      <button class="tab-btn export-btn" data-tab="${t.key}" type="button">↓ Export CSV</button>
     </div>
     <div class="table-scroll">
       <table class="data-table" data-tab="${t.key}">
@@ -411,7 +413,7 @@ function emptyStateHtml(key) {
   if (hasAnyRows && hasQuery) {
     return `<tr><td colspan="${colCount}" style="text-align:center;color:var(--text-muted);padding:20px">No rows match "${escapeHtml(state[key].query)}".</td></tr>`;
   }
-  return `<tr><td colspan="${colCount}" style="text-align:center;color:var(--status-good);padding:20px">✓ ${def.emptyGood}</td></tr>`;
+  return `<tr><td colspan="${colCount}" style="text-align:center;color:var(--status-good-text);padding:20px">✓ ${def.emptyGood}</td></tr>`;
 }
 
 function renderTable(key) {
@@ -587,7 +589,7 @@ ensureRendered(TAB_DEFS[0].key);
     detailEl.innerHTML = `
       <div class="segment-policy"><strong>${meta.tier_label} · ${meta.movement_label}:</strong> ${escapeHtml(meta.policy)}</div>
       <div class="segment-detail-controls">
-        <a class="tab-btn" href="${SEGMENT_CSV_URL}?tier=${encodeURIComponent(tier)}&movement=${encodeURIComponent(movement)}" download>⭳ Export CSV (${fmtNum(rows.length)} SKUs)</a>
+        <a class="tab-btn" href="${SEGMENT_CSV_URL}?tier=${encodeURIComponent(tier)}&movement=${encodeURIComponent(movement)}" download>↓ Export CSV (${fmtNum(rows.length)} SKUs)</a>
       </div>
       <div class="table-scroll">
         <table class="data-table">
