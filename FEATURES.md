@@ -79,6 +79,72 @@ Rules that keep this safe:
 | Fix: calendar dates shown from their text (no day-early dates) | 2026-10-01 | `23fbfe9` | `merged/date-display` | No |
 | Faster imports: parsers work on whole columns (~5x faster rescans) | 2026-10-01 | `1f225a1` | `merged/fast-parsers` | No |
 | Tests no longer write into the app's real logs/error.log | 2026-10-01 | `55acb28` | `merged/tests-isolated-logs` | No |
+| Fix: imports stay inside the caller's transaction (no mid-import commit) | 2026-12-01 | `043714e` | `merged/db-transactions` | No |
+| Fix: low stock listed most urgent first in the Excel downloads | 2026-12-01 | `18aac29` | `merged/low-stock-order` | No |
+| Fix: overlapping files saved in the same second stop re-importing on every rescan | 2026-12-01 | `66250cc` | `merged/equal-mtime-overlap` | No |
+| Fix: error text in the details popup and the standalone dashboard title escaped | 2026-12-01 | `fae61d9` | `merged/html-escaping` | No |
+| Fix: item list on either sheet, kept under its real extension, 422 on duplicate codes, read once | 2026-12-01 | `5fcfa90` | `merged/item-list-upload` | No |
+| Fix: dead-stock aging tiles start at the dead-stock threshold | 2026-12-01 | `a56d21a` | `merged/dead-stock-aging` | No |
+| Fix: Settings accepts whole numbers only; page checks low < overstock, shows local time | 2026-12-01 | `9ecd7b4` | `merged/settings-validation` | No |
+| Fix: renamed-item grouping tries every earlier name; no pairing on a missing brand | 2026-12-01 | `65e0072` | `merged/identity-pairing` | No |
+| Fix: CSV carriage returns, CLI `--open` link, period tie-breaks | 2026-12-01 | `be2fee1` | `merged/small-backend` | No |
+| Fix: table sort with blanks, live theme colours, search order, Review search box | 2026-12-01 | `5a47666` | `merged/ui-polish` | No |
+| Faster: `db.connect()` 26 ms → 0.2 ms | 2026-12-01 | `1d5cc2d` | `merged/fast-connect` | No |
+| Faster: Review decisions ~1 s → ~2 ms; data cache locked, summary built lazily | 2026-12-01 | `d0a9e33` | `merged/review-clicks` | No |
+| Faster: status history runs only the classification (3.7 s → 2.5 s) | 2026-12-01 | `48e1deb` | `merged/status-history-classify` | No |
+| Faster: Dashboard 4.5 MB → 1.9 MB; segment rows on demand and paged | 2026-12-01 | `d0c899d` | `merged/dashboard-payload` | No |
+| Faster: data loading and name grouping (cold dashboard 2.0 s → 1.4 s) | 2026-12-01 | `2198cfb` | `merged/faster-loads` | No |
+
+### Code audit, 2026-12-01: 10 fixes, 5 speed-ups
+
+The 2026-12-01 audit's findings were each checked against the code and
+real data first, and fixed on their own branch. Every fix has a
+regression test that fails on the code before it. Browser-side fixes were
+also checked in headless Chrome on real data (20 checks). Every page and
+export was diffed against the real database before and after each merge;
+the only changes are the intended ones. 307 → 380 tests.
+
+**Revert order.** Each one reverts on its own (tested against the final
+`main`), with two exceptions. Revert `5fcfa90` (item list) before `043714e`
+(transactions), because the item list's 422-on-duplicate-code relies on
+the rollback that `043714e` makes work. Revert `2198cfb` (faster loads)
+before `65e0072` (identity pairing), because they touch neighbouring lines
+in `identity.py`.
+
+- **Transactions** `043714e`: `DataFrame.to_sql` committed the whole
+  connection mid-import, so a later failure couldn't be rolled back.
+  Inserts now use `executemany`. Exact-period replace also clears the old
+  file's `watched_files` row.
+- **Low stock order** `18aac29`: the Excel downloads listed the item with
+  the fewest days of cover last.
+- **Same-second files** `66250cc`: two overlapping files with equal mtimes
+  replaced each other on every rescan. Ties now go to the later end date,
+  then the longer period, then the filename.
+- **Escaping** `fae61d9`: the details popup's error message and the CLI
+  dashboard's `<title>`.
+- **Item list** `5fcfa90`: `Sheet2` or the first sheet (as `is_item_list`
+  accepts). The current list is saved as `item_catalog.xls` for an .xls
+  upload. Duplicate codes give a 422. A rescan reads a new list once, and
+  a list with 15+ columns is recognised. A fresh rescan of the real
+  uploads folder gives identical results.
+- **Aging tiles** `a56d21a`: with a threshold under 90 days, some dead
+  stock fell into no tile.
+- **Settings** `9ecd7b4`: true/false and 15.9 were saved as 1/0 and 15.
+- **Identity** `65e0072`: grouping only tried each name against the
+  first in its group. Blank brands paired with each other. A "separate"
+  decision is respected in Reports' likely renames.
+- **Small backend** `be2fee1`: `\r` in CSV cells; `--open` used a
+  hand-built `file://` link (broken by spaces and Windows drive letters).
+- **UI** `5a47666`: sorting by Brand with a blank brand threw. Colours now
+  follow the light/dark toggle without a reload, and `--status-neutral`
+  is defined for dark mode and the standalone dashboard. Stale top-bar
+  search results no longer replace newer ones. The Review search box is no
+  longer rebuilt on every keystroke. *Check on the pharmacy PC:* Edge and
+  Chrome both support CSS variables in SVG, but this was tested only in
+  Chrome on the Mac.
+- **Speed** `1d5cc2d`, `d0a9e33`, `48e1deb`, `d0c899d`, `2198cfb`: see
+  the table above. The Dashboard now fetches a value-segment tile's rows
+  from the new `/api/value-segments` endpoint when it's clicked.
 
 ### Code audit, 2026-10-01 — restructure, 8 fixes, faster imports
 
