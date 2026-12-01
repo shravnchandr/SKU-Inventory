@@ -271,6 +271,8 @@ def quality_issues_fingerprint(issues: list[dict]) -> str | None:
 
 def csv_cell(value: object) -> str:
     s = "" if value is None else str(value)
-    if any(c in s for c in ('"', ",", "\n")):
+    # \r too: a bare carriage return also ends a row for Excel and the csv
+    # module, so an unquoted one split a cell across two rows.
+    if any(c in s for c in ('"', ",", "\n", "\r")):
         s = '"' + s.replace('"', '""') + '"'
     return s
