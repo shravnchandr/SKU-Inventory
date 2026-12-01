@@ -10,6 +10,7 @@ as an unhandled 500 with no explanation.
 """
 
 import io
+import time
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -188,13 +189,13 @@ def test_upload_endpoint_still_imports_when_stat_stays_locked(tmp_path):
 
     # The file is saved; only reading it back failed. The month is imported
     # anyway (refusing the whole upload over this kept the pharmacy from
-    # importing anything), fingerprinted with mtime 0 so a later rescan
+    # importing anything), fingerprinted with the upload time so a later rescan
     # re-reads the file and puts the fingerprint right.
     assert resp.status_code == 200, resp.get_json()
     with db.connect(str(tmp_path / "test.db")) as conn:
         row = db.get_watched_file(conn, "2627/stocknsales0826.xls")
         assert db.has_data(conn)
-    assert row["status"] == "imported" and row["mtime"] == 0
+    assert row["status"] == "imported" and abs(row["mtime"] - time.time()) < 120
 
 
 def test_upload_endpoint_copies_when_the_rename_is_always_refused(tmp_path):

@@ -142,7 +142,10 @@ def test_locked_different_file_at_destination_is_reported_not_overwritten(setup)
     assert resp.status_code == 500
     assert "already saved at" in resp.get_json()["error"]
     assert "destination exists: yes" in resp.get_json()["error"]
-    assert copies == []  # never copied over an existing file
+    # Never copied over the existing file (only to a fresh sibling, to be
+    # swapped in atomically — refused here), and no sibling left behind.
+    assert all(Path(target) != dest for _, target in copies)
+    assert not list(dest.parent.glob(".upload-copy-*"))
     assert dest.read_bytes() == b"a different file someone has open"
     assert _reports(app) == 0
 
@@ -172,3 +175,70 @@ def test_old_leftover_staged_files_are_swept(setup):
     os.utime(old, (long_ago, long_ago))
     assert _upload(app, src).status_code == 200
     assert not old.exists() and fresh.exists()
+
+
+def test_failed_save_doesnt_let_an_older_overlapping_file_win_the_next_rescan(tmp_path):
+    """The upload that couldn't keep its file is fingerprinted with the
+    upload time, not mtime 0 — or an older overlapping partial export left
+    in uploads/ would count as "more recently saved" on the next rescan and
+    replace the month just uploaded."""
+    from src.gowri_proj.sync import sync_folder
+    from tests.test_sync_overlapping_files import _write
+
+    uploads = tmp_path / "uploads"
+    (uploads / "2627").mkdir(parents=True)
+    _write(
+        uploads / "2627" / "stocknsales_9.8.xlsx", "01/Aug/2026", "09/Aug/2026", "2026-08-09T08:52"
+    )
+    app = create_app(
+        db_path=str(tmp_path / "t.db"), uploads_dir=str(uploads), log_dir=str(tmp_path / "logs")
+    )
+    with db.connect(app.config["DB_PATH"]) as conn:
+        sync_folder(conn, str(uploads))  # the partial is imported first
+
+    full = tmp_path / "stocknsales0826.xlsx"
+    _write(full, "01/Aug/2026", "31/Aug/2026", "2026-09-01T09:00")
+    with (
+        patch("src.gowri_proj.web_helpers.os.replace", always_denied),
+        patch("src.gowri_proj.web_helpers.shutil.copyfile", always_denied),
+        _no_sleep(),
+    ):
+        resp = _upload(app, full, name="stocknsales0826.xlsx")
+    assert resp.status_code == 200 and resp.get_json()["warning"]
+
+    with db.connect(app.config["DB_PATH"]) as conn:
+        result = sync_folder(conn, str(uploads))
+        periods = [(r.period_start.date().isoformat(), r.period_end.date().isoformat())
+                   for r in db.list_reports(conn).itertuples()]  # fmt: skip
+    assert periods == [("2026-08-01", "2026-08-31")]
+    assert result.imported == []
+    assert [s[0] for s in result.superseded] == ["2627/stocknsales_9.8.xlsx"]
+
+
+def test_item_list_replaces_the_current_one_when_the_upload_itself_is_held(setup, tmp_path):
+    """Month 2 onwards item_catalog.xlsx already exists. If something holds
+    the staged upload (not the destination), renaming it fails — a fresh
+    copy is made and swapped in instead."""
+    app, _, _ = setup
+    from tests.test_webapp_catalog_upload import _write_item_list
+
+    first, second = tmp_path / "first.xlsx", tmp_path / "second.xlsx"
+    _write_item_list(
+        first, [("brand", "C"), ("item", "C1", "X TAB", "10S", 1.0, 1.0, 12.0, "3004", "X")]
+    )
+    _write_item_list(second, [("brand", "C"), ("item", "C2", "Y TAB", "10S", 1.0, 1.0, 12.0, "3004", "Y")],
+                     as_of="10/09/2026")  # fmt: skip
+    assert _upload(app, first, "/api/upload-item-list", "list.xlsx").status_code == 200
+
+    def staged_file_held(src, dst):
+        name = os.path.basename(src)
+        if name.startswith(".upload-") and not name.startswith(".upload-copy-"):
+            raise PermissionError(13, "Access is denied")
+        return REAL_REPLACE(src, dst)
+
+    with patch("src.gowri_proj.web_helpers.os.replace", staged_file_held), _no_sleep():
+        resp = _upload(app, second, "/api/upload-item-list", "list.xlsx")
+    assert resp.status_code == 200, resp.get_json()
+    catalog = Path(app.config["UPLOADS_DIR"]) / "item_catalog.xlsx"
+    assert catalog.read_bytes() == second.read_bytes()
+    assert not list(catalog.parent.glob(".upload-copy-*"))

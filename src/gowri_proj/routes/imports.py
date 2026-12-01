@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+import time
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -269,17 +270,25 @@ def register(app: Flask, data: DataCache) -> None:
                 # (below). Rather than refusing the whole upload over a file
                 # Windows won't let this app touch — which kept the
                 # pharmacy from importing anything at all — the file is
-                # fingerprinted with its size and mtime 0 then: a re-upload
-                # of it is still recognised as this report's file, and a
-                # rescan that finds it later sees a changed file and
-                # re-reads it, which puts the fingerprint right.
+                # fingerprinted with its size and the time of this upload
+                # then: a re-upload of it is still recognised as this
+                # report's file, and a rescan that finds it later (with its
+                # own, different mtime) re-reads it, which puts the
+                # fingerprint right. The upload time, not 0: an older
+                # overlapping file still in uploads/ must not count as
+                # "more recently saved" than this upload on a rescan
+                # (db.find_newer_overlapping_source) and replace it.
                 stat = None
                 if saved is not None:
                     try:
                         stat = _retry_transient_lock(dest.stat)
                     except OSError:
-                        app.logger.warning("Saved %s but couldn't read it back", dest, exc_info=True)
-                size, mtime = (stat.st_size, int(stat.st_mtime)) if stat else (staged_size, 0)
+                        app.logger.warning(
+                            "Saved %s but couldn't read it back", dest, exc_info=True
+                        )
+                size, mtime = (
+                    (stat.st_size, int(stat.st_mtime)) if stat else (staged_size, int(time.time()))
+                )
                 import_result = db.import_report(
                     conn, df, meta, rel_name, replace=(existing_report_id is not None)
                 )
