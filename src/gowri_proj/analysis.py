@@ -430,7 +430,28 @@ DEAD_STOCK_AGING_BUCKETS = [
 ]
 
 
-def _dead_stock_aging(dead_stock: pd.DataFrame) -> list[DeadStockAgingBucket]:
+def _aging_buckets(dead_stock_days: int) -> list[tuple[str, int, int | None]]:
+    """DEAD_STOCK_AGING_BUCKETS with the first one starting at the dead-stock
+    threshold itself, so the tiles always add up to the dead-stock total.
+
+    The fixed buckets start at 90 days, but Settings allows any threshold:
+    at 60, SKUs dead 60-89 days were counted as dead stock yet fell into no
+    tile; at 120, the "90-179" tile really held 120-179. Bounds past the
+    threshold are kept, so the default (90) gives exactly the fixed buckets.
+    """
+    edges = [low for _, low, _ in DEAD_STOCK_AGING_BUCKETS]
+    lows = [dead_stock_days] + [e for e in edges if e > dead_stock_days]
+    standard = {(low, high): label for label, low, high in DEAD_STOCK_AGING_BUCKETS}
+    buckets = []
+    for low, high in zip(lows, lows[1:] + [None]):
+        label = standard.get((low, high)) or (f"{low}+" if high is None else f"{low}-{high - 1}")
+        buckets.append((label, low, high))
+    return buckets
+
+
+def _dead_stock_aging(
+    dead_stock: pd.DataFrame, dead_stock_days: int = DEAD_STOCK_DAYS
+) -> list[DeadStockAgingBucket]:
     """Bucket the dead-stock list by how long it's actually been dead.
 
     Returns a list (not a dict) in youngest-to-oldest bucket order — a dict
@@ -440,7 +461,7 @@ def _dead_stock_aging(dead_stock: pd.DataFrame) -> list[DeadStockAgingBucket]:
     order in the UI. A list's order can't be reshuffled by serialization.
     """
     aging = []
-    for label, low, high in DEAD_STOCK_AGING_BUCKETS:
+    for label, low, high in _aging_buckets(dead_stock_days):
         if high is None:
             bucket = dead_stock[dead_stock["days_since_activity"] >= low]
         else:
@@ -751,7 +772,7 @@ def summarize_history(
         return s.sort_values(sort_col, ascending=ascending)
 
     dead_stock_df = subset("dead_stock", "value", extra_cols=["days_since_activity"])
-    dead_stock_aging = _dead_stock_aging(dead_stock_df)
+    dead_stock_aging = _dead_stock_aging(dead_stock_df, dead_stock_days)
 
     value_segment_skus = _compute_value_segments(
         merged, value_tier_a_pct, value_tier_b_pct, overstock_days

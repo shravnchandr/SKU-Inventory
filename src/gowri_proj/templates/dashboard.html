@@ -507,7 +507,7 @@ TAB_DEFS.forEach(t => renderTable(t.key));
   const el = document.getElementById('dead-stock-aging');
   el.innerHTML = aging.map(d => `
     <div class="stat-tile">
-      <div class="label">${labels[d.bucket] || d.bucket}</div>
+      <div class="label">${labels[d.bucket] || d.bucket.replace('-', '–') + ' days'}</div>
       <div class="value">${fmtNum(d.count)} SKUs</div>
       <div class="sub">${fmtINR(d.value)}</div>
     </div>`).join('');
