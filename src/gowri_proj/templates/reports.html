@@ -295,7 +295,7 @@ async function loadImportHealth() {
     pill.removeAttribute('role');
     pill.removeAttribute('tabindex');
     if (!hasGaps && !hasProblems && !hasChurn && !hasUnmatched && !hasQuality && !hasPendingRenames && !itemListReminder) {
-      pill.style.background = getComputedStyle(document.documentElement).getPropertyValue('--status-good').trim();
+      pill.style.background = 'var(--status-good)';
       pill.textContent = '✓ Import health good';
       healthCard.style.display = 'none';
       // The dismissed warning was the only thing left, so the whole card is
@@ -310,7 +310,7 @@ async function loadImportHealth() {
         pill.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setQualityDismissed(quality, false); } };
       }
     } else {
-      pill.style.background = getComputedStyle(document.documentElement).getPropertyValue('--status-warning').trim();
+      pill.style.background = 'var(--status-warning)';
       pill.textContent = `⚠ ${issueCount} issue${issueCount === 1 ? '' : 's'}`;
       healthCard.style.display = '';
     }
@@ -496,7 +496,7 @@ async function loadImportHealth() {
     // check isn't the same as "everything's fine," and looked identical to
     // it before this (both hid the pill entirely).
     pill.style.display = '';
-    pill.style.background = getComputedStyle(document.documentElement).getPropertyValue('--status-critical').trim();
+    pill.style.background = 'var(--status-critical)';
     pill.textContent = `⚠ Couldn't check import health`;
     pill.title = e.message;
     healthCard.style.display = 'none';
@@ -568,7 +568,10 @@ function renderCatalogCard(catalog, unmatched) {
 async function refreshReportsFromServer() {
   const data = await api('/api/reports');
   REPORTS = data.reports;
-  loadImportHealth();
+  // New, removed or rescanned reports change which names need review, so
+  // the top bar's Review count is refreshed too — after import health,
+  // which has already rebuilt the data the count is read from.
+  loadImportHealth().finally(refreshReviewBadge);
   if (document.getElementById('reports-groups')) {
     renderReportsTable();
   } else if (REPORTS.length) {
@@ -696,7 +699,9 @@ setupDropzone({
   dzId: 'dropzone-catalog', inputId: 'file-input-catalog', queueId: 'upload-queue-catalog',
   endpoint: '/api/upload-item-list',
   onSuccess: data => `✓ ${data.item_count.toLocaleString('en-IN')} items`,
-  afterEach: loadImportHealth,
+  // A new item list can join up (or split) renamed items: refresh the
+  // Review count as well.
+  afterEach: () => loadImportHealth().finally(refreshReviewBadge),
 });
 </script>
 {% endblock %}

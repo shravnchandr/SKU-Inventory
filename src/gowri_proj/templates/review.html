@@ -195,24 +195,31 @@ function renderRenames() {
     ? `<div style="margin-top:10px"><button class="btn btn-sm" id="renames-more" type="button">Show next ${fmtNum(Math.min(RENAMES_PAGE, rows.length - page.length))} (${fmtNum(rows.length - page.length)} more)</button></div>`
     : '';
   const body = document.getElementById('renames-body');
-  body.innerHTML = `
-    <div class="card-sub" style="margin:10px 0 0">${intro}</div>
-    <div class="renames-controls">
-      <input class="search-input" type="search" id="renames-filter" placeholder="Search names or brand…" value="${escapeHtml(renames.filter)}" />
-      <a class="btn btn-sm" href="/api/sku-merges/export.csv" download>⭳ Export CSV</a>
-    </div>
+  // The search box is built once (again only after a tab switch replaces
+  // this area) and then left alone: only the intro and the results below it
+  // are redrawn. Rebuilding the box on every keystroke lost undo history,
+  // the text selection and IME (e.g. Hindi/Kannada) composition.
+  let filterEl = document.getElementById('renames-filter');
+  if (!filterEl) {
+    body.innerHTML = `
+      <div class="card-sub" id="renames-intro" style="margin:10px 0 0"></div>
+      <div class="renames-controls">
+        <input class="search-input" type="search" id="renames-filter" placeholder="Search names or brand…" />
+        <a class="btn btn-sm" href="/api/sku-merges/export.csv" download>⭳ Export CSV</a>
+      </div>
+      <div id="renames-results"></div>`;
+    filterEl = document.getElementById('renames-filter');
+    filterEl.value = renames.filter;
+    filterEl.addEventListener('input', () => {
+      renames.filter = filterEl.value; renames.shown = RENAMES_PAGE; renames.cursor = 0;
+      renderRenames();
+    });
+  }
+  document.getElementById('renames-intro').innerHTML = intro;
+  document.getElementById('renames-results').innerHTML = `
     ${rows.length ? `<div class="kb-hint">Keyboard: <kbd>↑</kbd> <kbd>↓</kbd> move ·
       ${renames.tab === 'pending' ? '<kbd>M</kbd> same item · <kbd>N</kbd> not the same · ' : ''}${renames.tab === 'merged' ? '<kbd>N</kbd> not the same item · ' : ''}<kbd>U</kbd> undo</div>` : ''}
     <div class="table-x">${table}</div>${more}`;
-
-  const filterEl = document.getElementById('renames-filter');
-  filterEl.addEventListener('input', () => {
-    renames.filter = filterEl.value; renames.shown = RENAMES_PAGE; renames.cursor = 0;
-    const pos = filterEl.selectionStart;
-    renderRenames();
-    const again = document.getElementById('renames-filter');
-    again.focus(); again.setSelectionRange(pos, pos);
-  });
   document.getElementById('renames-more')?.addEventListener('click', () => { renames.shown += RENAMES_PAGE; renderRenames(); });
   body.querySelectorAll('button[data-act]').forEach(btn => btn.addEventListener('click', () => {
     renames.cursor = Number(btn.closest('tr').dataset.i);

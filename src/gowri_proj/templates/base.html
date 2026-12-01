@@ -116,6 +116,7 @@
     --status-warning:  #fab219;
     --status-serious:  #ec835a;
     --status-critical: #e66767;
+    --status-neutral:  #9878cc;
 
     --accent:        #0d9488;
     --accent-hover:  #2dd4bf;
@@ -761,7 +762,7 @@ const STATUS_META = {
 function statusBadgeHtml(status) {
   const meta = STATUS_META[status];
   if (!meta) return '';
-  const color = getComputedStyle(document.documentElement).getPropertyValue(meta.color_var).trim();
+  const color = `var(${meta.color_var})`;
   return `<span class="status-badge" style="background:${color}">${meta.label}</span>`;
 }
 
@@ -960,7 +961,7 @@ function openSkuDetail(brand, sku) {
       ? `<div class="detail-eyebrow" style="margin:-8px 0 12px">Also listed as: ${data.aliases.map(escapeHtml).join(' · ')}</div>`
       : '';
     body.innerHTML = `
-      <div class="detail-eyebrow">${escapeHtml(brand)}</div>
+      <div class="detail-eyebrow">${escapeHtml(data.brand || brand)}</div>
       <div class="detail-title">${escapeHtml(sku)} ${c ? statusBadgeHtml(c.status) : ''}</div>
       ${aliases}
       ${kpis}
@@ -995,12 +996,11 @@ function openSkuDetail(brand, sku) {
         ['Sold', 'sales'],
         ['Closing stock', 'closing_stock'],
       ];
-      const css = getComputedStyle(document.documentElement);
       renderLineChart('sku-detail-chart', {
         labels: data.history.map(h => h.label),
         series: fields.map(([name, key], i) => ({
           name,
-          color: css.getPropertyValue(seriesColorVars[i]).trim(),
+          color: `var(${seriesColorVars[i]})`,
           values: data.history.map(h => h[key]),
         })),
         yFormat: fmtNum,
@@ -1051,7 +1051,7 @@ function openBrandDetail(brand) {
     makeRowsClickable(body.querySelectorAll('tr.row-clickable'), tr => openSkuDetail(brand, tr.dataset.sku));
 
     if (data.history.length >= 2) {
-      const color = getComputedStyle(document.documentElement).getPropertyValue('--series-1').trim();
+      const color = 'var(--series-1)';
       renderLineChart('brand-detail-chart', {
         labels: data.history.map(h => h.label),
         series: [{ name: 'Units sold', color, values: data.history.map(h => h.units_sold) }],
@@ -1074,8 +1074,14 @@ function openBrandDetail(brand) {
   const results = document.getElementById('search-results');
   let debounceTimer = null;
   let activeIndex = -1;
+  // Bumped on every keystroke and every close, so only the latest search's
+  // answer is shown: a slow earlier response used to land after a newer
+  // one (showing results for old text), or reopen the list after the box
+  // was cleared.
+  let searchSeq = 0;
 
   function close() {
+    searchSeq++;
     results.classList.remove('open');
     results.innerHTML = '';
     activeIndex = -1;
@@ -1109,6 +1115,7 @@ function openBrandDetail(brand) {
   input.addEventListener('input', () => {
     const q = input.value.trim();
     clearTimeout(debounceTimer);
+    const seq = ++searchSeq;
     if (q.length < 2) {
       results.innerHTML = q.length ? `<div class="search-hint">Keep typing… (2+ characters)</div>` : '';
       results.classList.toggle('open', q.length > 0);
@@ -1117,8 +1124,10 @@ function openBrandDetail(brand) {
     debounceTimer = setTimeout(async () => {
       try {
         const data = await api(`/api/search?q=${encodeURIComponent(q)}`);
+        if (seq !== searchSeq) return;
         render(data.results, q);
       } catch (e) {
+        if (seq !== searchSeq) return;
         results.innerHTML = `<div class="search-empty">${escapeHtml(e.message)}</div>`;
         results.classList.add('open');
       }
