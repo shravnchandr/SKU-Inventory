@@ -77,7 +77,7 @@
       </div>
       <div class="settings-actions">
         <button class="btn btn-primary" type="submit" id="save-btn">Save</button>
-        <span class="settings-updated" id="settings-updated">
+        <span class="settings-updated" id="settings-updated" data-updated-at="{{ settings.updated_at or '' }}">
           {% if settings.updated_at %}Last changed {{ settings.updated_at }}{% else %}Using built-in defaults — never changed{% endif %}
         </span>
       </div>
@@ -87,6 +87,13 @@
 
 {% block scripts %}
 <script>
+// updated_at is SQLite's UTC "YYYY-MM-DD HH:MM:SS"; show it in local time
+// like every other timestamp in the app.
+const updatedEl = document.getElementById('settings-updated');
+if (updatedEl.dataset.updatedAt) {
+  updatedEl.textContent = `Last changed ${fmtDateTime(updatedEl.dataset.updatedAt)}`;
+}
+
 document.getElementById('settings-form').addEventListener('submit', async (ev) => {
   ev.preventDefault();
   const form = ev.currentTarget;
@@ -114,6 +121,11 @@ document.getElementById('settings-form').addEventListener('submit', async (ev) =
     }
     body[f] = value;
   }
+  if (body.low_stock_days >= body.overstock_days) {
+    toast('Low stock must be fewer days of cover than overstock.', 'error');
+    form.elements.low_stock_days.focus();
+    return;
+  }
   if (body.value_tier_a_pct >= body.value_tier_b_pct) {
     toast('Value tier A must be less than value tier B.', 'error');
     form.elements.value_tier_a_pct.focus();
@@ -130,7 +142,7 @@ document.getElementById('settings-form').addEventListener('submit', async (ev) =
       body: JSON.stringify(body),
     });
     toast('Settings saved — the dashboard will reflect these on next load.', 'success');
-    document.getElementById('settings-updated').textContent = `Last changed ${saved.updated_at}`;
+    document.getElementById('settings-updated').textContent = `Last changed ${fmtDateTime(saved.updated_at)}`;
   } catch (e) {
     toast(e.message, 'error');
   } finally {
