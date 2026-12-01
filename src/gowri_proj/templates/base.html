@@ -488,6 +488,14 @@
     color: var(--text-muted); font-weight: 600; font-size: var(--text-sm); user-select: none;
     position: sticky; top: 0; background: var(--surface-1);
   }
+  /* One visible keyboard-focus ring on everything clickable (only inputs
+     and a few controls had one; tiles hid theirs behind a transparent
+     outline). Mouse clicks don't show it — :focus-visible. */
+  :is(.btn, .tab-btn, .theme-toggle, .modal-close, .topbar nav a, .stat-tile-clickable,
+      .search-result-item, .health-action):focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 2px;
+  }
+  .modal:focus { outline: none; }  /* the dialog itself only holds focus as a fallback */
   /* Only sortable headers (they carry data-key) look clickable. */
   table.data-table th[data-key] { cursor: pointer; }
   /* The one table style. Number grids (the default) right-align, with the
@@ -677,6 +685,44 @@ function toast(message, kind) {
 }
 
 // ---------- confirm modal ----------
+// ---------- dialogs: one stack for confirmDialog and openModal ----------
+// Escape closes only the topmost dialog (each used to add its own document
+// listener, so Escape in a SKU popup opened from a brand popup closed
+// both), Tab stays inside the open dialog, and closing puts focus back on
+// whatever opened it.
+const dialogStack = [];
+const FOCUSABLE = 'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
+document.addEventListener('keydown', e => {
+  const top = dialogStack[dialogStack.length - 1];
+  if (!top) return;
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    e.stopPropagation();
+    top.dismiss();
+  } else if (e.key === 'Tab') {
+    const items = [...top.el.querySelectorAll(FOCUSABLE)].filter(x => !x.disabled && x.offsetParent !== null);
+    if (!items.length) { e.preventDefault(); top.el.focus(); return; }
+    const first = items[0], last = items[items.length - 1];
+    const inside = top.el.contains(document.activeElement);
+    if (e.shiftKey && (!inside || document.activeElement === first)) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && (!inside || document.activeElement === last)) { e.preventDefault(); first.focus(); }
+  }
+}, true);
+// Registers an open dialog; returns the function to call when it closes.
+function trackDialog(dialogEl, dismiss, label) {
+  dialogEl.setAttribute('role', 'dialog');
+  dialogEl.setAttribute('aria-modal', 'true');
+  if (label) dialogEl.setAttribute('aria-label', label);
+  dialogEl.tabIndex = -1;
+  const entry = { el: dialogEl, dismiss, returnTo: document.activeElement };
+  dialogStack.push(entry);
+  return () => {
+    const i = dialogStack.indexOf(entry);
+    if (i >= 0) dialogStack.splice(i, 1);
+    if (entry.returnTo && document.contains(entry.returnTo)) entry.returnTo.focus();
+  };
+}
+
 function confirmDialog({ title, body, confirmLabel, danger }) {
   return new Promise(resolve => {
     const backdrop = document.createElement('div');
@@ -696,10 +742,16 @@ function confirmDialog({ title, body, confirmLabel, danger }) {
         </div>
       </div>`;
     document.body.appendChild(backdrop);
-    function close(result) { backdrop.remove(); resolve(result); }
+    const dialogEl = backdrop.querySelector('.modal');
+    dialogEl.querySelector('h3').id = 'confirm-dialog-title';
+    dialogEl.setAttribute('aria-labelledby', 'confirm-dialog-title');
+    const untrack = trackDialog(dialogEl, () => close(false));
+    function close(result) { backdrop.remove(); untrack(); resolve(result); }
     backdrop.addEventListener('click', e => { if (e.target === backdrop) close(false); });
     backdrop.querySelector('[data-act="cancel"]').addEventListener('click', () => close(false));
     backdrop.querySelector('[data-act="ok"]').addEventListener('click', () => close(true));
+    // Start on the safe choice for a destructive action, else on confirm.
+    backdrop.querySelector(danger ? '[data-act="cancel"]' : '[data-act="ok"]').focus();
   });
 }
 
@@ -716,11 +768,12 @@ function openModal(renderFn) {
       <div class="modal-body"><div class="modal-loading"><span class="spinner" style="border-top-color:var(--text-primary);border-color:rgba(120,120,120,.3)"></span> Loading…</div></div>
     </div>`;
   document.body.appendChild(backdrop);
-  function close() { backdrop.remove(); document.removeEventListener('keydown', onKey); }
-  function onKey(e) { if (e.key === 'Escape') close(); }
-  document.addEventListener('keydown', onKey);
+  const untrack = trackDialog(backdrop.querySelector('.modal'), () => close(), 'Details');
+  let closed = false;
+  function close() { if (closed) return; closed = true; backdrop.remove(); untrack(); }
   backdrop.addEventListener('click', e => { if (e.target === backdrop) close(); });
   backdrop.querySelector('.modal-close').addEventListener('click', close);
+  backdrop.querySelector('.modal-close').focus();
   const body = backdrop.querySelector('.modal-body');
   Promise.resolve(renderFn(body, close)).catch(err => {
     body.innerHTML = `<div class="modal-error">Couldn't load details — ${escapeHtml(err.message)}</div>`;
@@ -1182,6 +1235,7 @@ function openBrandDetail(brand) {
   }
 
   function render(items, query) {
+    activeIndex = -1;
     if (!items.length) {
       results.innerHTML = `<div class="search-empty">No matches for "${escapeHtml(query)}".</div>`;
     } else {
@@ -1231,8 +1285,25 @@ function openBrandDetail(brand) {
   document.addEventListener('click', e => {
     if (!e.target.closest('.topbar-search')) close();
   });
+  // ↑/↓ move through the results, Enter opens the highlighted one (or the
+  // first) — the .active style existed but nothing set it.
+  function highlight(i) {
+    const els = results.querySelectorAll('.search-result-item');
+    if (!els.length) return;
+    activeIndex = (i + els.length) % els.length;
+    els.forEach((el, j) => {
+      el.classList.toggle('active', j === activeIndex);
+      el.setAttribute('aria-selected', String(j === activeIndex));
+    });
+    els[activeIndex].scrollIntoView({ block: 'nearest' });
+  }
   input.addEventListener('keydown', e => {
-    if (e.key === 'Escape') { close(); input.blur(); }
+    if (e.key === 'Escape') { close(); input.blur(); return; }
+    const els = results.querySelectorAll('.search-result-item');
+    if (!els.length) return;
+    if (e.key === 'ArrowDown') { e.preventDefault(); highlight(activeIndex + 1); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); highlight(activeIndex - 1); }
+    else if (e.key === 'Enter') { e.preventDefault(); els[Math.max(activeIndex, 0)].click(); }
   });
 })();
 </script>
