@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import html
 import json
 import math
+import re
 from pathlib import Path
 
 import pandas as pd
@@ -314,9 +316,15 @@ def render_html(
     )
     company = payload["meta"]["company"] or "Inventory"
     template = Path(__file__).with_name("dashboard_template.html").read_text()
-    return template.replace("__TITLE__", f"{company} — Inventory Dashboard").replace(
-        "__DATA_JSON__", data_json
-    )
+    # The company name comes from the spreadsheet banner, so it's escaped
+    # like any other text going into HTML. Both placeholders are filled in
+    # one pass: chained .replace() calls would also substitute a
+    # "__DATA_JSON__" that happened to appear in the company name.
+    values = {
+        "__TITLE__": html.escape(f"{company} — Inventory Dashboard"),
+        "__DATA_JSON__": data_json,
+    }
+    return re.sub("__TITLE__|__DATA_JSON__", lambda m: values[m.group(0)], template)
 
 
 def write_dashboard(

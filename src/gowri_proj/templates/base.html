@@ -660,7 +660,7 @@ function openModal(renderFn) {
   backdrop.querySelector('.modal-close').addEventListener('click', close);
   const body = backdrop.querySelector('.modal-body');
   Promise.resolve(renderFn(body, close)).catch(err => {
-    body.innerHTML = `<div class="modal-error">Couldn't load details — ${err.message}</div>`;
+    body.innerHTML = `<div class="modal-error">Couldn't load details — ${escapeHtml(err.message)}</div>`;
   });
   return { close, body };
 }
