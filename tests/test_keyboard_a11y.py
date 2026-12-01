@@ -2,6 +2,7 @@
 Chrome when written: stacked popups, focus trap/return, search arrows,
 focus rings, confirm dialog, phone layout)."""
 
+import re
 from pathlib import Path
 
 PKG = Path(__file__).parent.parent / "src" / "gowri_proj"
@@ -25,7 +26,13 @@ def test_search_results_can_be_chosen_by_keyboard():
 
 
 def test_clickable_things_have_a_focus_ring():
-    assert ".stat-tile-clickable,\n      .search-result-item, .health-action):focus-visible" in BASE
+    # The selectors listed in the shared :is(...):focus-visible rule —
+    # checked by membership, so adding another control doesn't break this.
+    m = re.search(r":is\(([^)]*)\):focus-visible \{\s*outline: 2px solid var\(--accent\)", BASE)
+    assert m
+    listed = {sel.strip() for sel in m.group(1).split(",")}
+    assert {".btn", ".tab-btn", ".theme-toggle", ".modal-close", ".stat-tile-clickable",
+            ".search-result-item"} <= listed  # fmt: skip
 
 
 def test_status_rows_put_the_blurb_under_the_name():
