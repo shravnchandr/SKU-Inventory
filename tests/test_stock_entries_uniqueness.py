@@ -87,3 +87,16 @@ def test_unique_index_rejects_a_duplicate_sku_insert_after_migration(tmp_path):
                 "VALUES (?, 'BRAND A', 'SKU ONE', 2, 0, 0, 0, 0, 0, 0, 2, 20)",
                 (report_id,),
             )
+
+
+def test_connect_skips_the_dedupe_scan_once_the_index_exists(tmp_path, monkeypatch):
+    # The scan reads every stock_entries row; with the unique index in place
+    # there can't be duplicates, so later connects don't pay for it.
+    path = str(tmp_path / "t.db")
+    with db.connect(path):
+        pass
+    calls = []
+    monkeypatch.setattr(db, "_dedupe_stock_entries", lambda conn: calls.append(1))
+    with db.connect(path):
+        pass
+    assert calls == []
