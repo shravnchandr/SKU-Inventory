@@ -116,7 +116,9 @@ def test_failed_import_leaves_the_existing_catalog_file_and_db_untouched(client,
         ],
     )
     resp = _upload(client, bad_path)
-    assert resp.status_code == 500
+    # The file's problem, not a server error: 422, naming the repeated code.
+    assert resp.status_code == 422
+    assert "DUP" in resp.get_json()["error"]
 
     # The file on disk must still be exactly what the successful upload
     # wrote — not overwritten, not partially written.

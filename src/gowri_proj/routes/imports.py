@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -15,13 +16,14 @@ from ..analysis import (
     find_unmatched_skus,
 )
 from ..datacache import DataCache
-from ..parser import is_item_list, is_stock_statement, parse_item_list, parse_stock_statement
+from ..parser import is_item_list, is_stock_statement, parse_item_list, read_export
 from ..sync import (
-    ITEM_CATALOG_FILENAME,
     ITEM_LIST_STATUS,
     archive_item_list,
     fy_folder,
+    item_catalog_filename,
     prune_item_list_archive,
+    remove_other_item_catalogs,
     sync_folder,
 )
 from ..web_helpers import (
@@ -180,16 +182,19 @@ def register(app: Flask, data: DataCache) -> None:
             return error
 
         uploads_dir = Path(app.config["UPLOADS_DIR"])
+        wrong_box = jsonify(
+            error="This is the item list, not a stock statement — upload it under "
+            "Item code list, below."
+        )
         with _staged_upload(file, filename, uploads_dir) as tmp_path:
             try:
-                df, meta = parse_stock_statement(str(tmp_path))
+                kind, df, meta = read_export(str(tmp_path))
             except Exception as e:  # noqa: BLE001 — surfaced to the user, not a server error
                 if is_item_list(str(tmp_path)):
-                    return jsonify(
-                        error="This is the item list, not a stock statement — upload it under "
-                        "Item code list, below."
-                    ), 422
+                    return wrong_box, 422
                 return jsonify(error=str(e)), 422
+            if kind == "item_list":
+                return wrong_box, 422
             if not meta.period_start or not meta.period_end:
                 return jsonify(error="No reporting period found in the file banner."), 422
             if df.empty:
@@ -315,9 +320,25 @@ def register(app: Flask, data: DataCache) -> None:
             with db.connect(app.config["DB_PATH"]) as conn:
                 previous_catalog = db.get_item_catalog_df(conn)
                 name_changes_watermark = db.get_item_name_changes_watermark(conn)
-                item_count = db.import_item_catalog(conn, df)
+                try:
+                    item_count = db.import_item_catalog(conn, df)
+                except sqlite3.IntegrityError:
+                    # The same code listed twice: the file's problem, not a
+                    # server error. Nothing was committed (see
+                    # db._insert_frame), so the old catalog is untouched.
+                    conn.rollback()
+                    dupes = sorted(df.loc[df["code"].duplicated(), "code"].unique())
+                    shown = ", ".join(dupes[:5]) + (" …" if len(dupes) > 5 else "")
+                    return jsonify(
+                        error=f"This item list has the same code on more than one row ({shown}). "
+                        "Fix it in the POS system, export it again, and re-upload. "
+                        "The current item list was not changed."
+                    ), 422
 
-            dest = uploads_dir / ITEM_CATALOG_FILENAME
+            # Kept under its own extension (item_catalog.xls for an .xls
+            # list), so the file's name matches its format.
+            catalog_name = item_catalog_filename(Path(filename).suffix)
+            dest = uploads_dir / catalog_name
             try:
                 _replace_with_retry(tmp_path, dest)
             except OSError as e:
@@ -338,13 +359,20 @@ def register(app: Flask, data: DataCache) -> None:
             # rolled-back upload above mustn't leave its date behind.
             with db.connect(app.config["DB_PATH"]) as conn:
                 db.set_item_catalog_as_of(conn, meta.as_of)
+                remove_other_item_catalogs(conn, uploads_dir, catalog_name)
                 # Known to a rescan as the item list it already has, so it
-                # isn't re-imported or flagged.
-                st = dest.stat()
-                db.upsert_watched_file(
-                    conn, ITEM_CATALOG_FILENAME, st.st_size, int(st.st_mtime), None, ITEM_LIST_STATUS,
-                    "The current item list.",
-                )  # fmt: skip
+                # isn't re-imported or flagged. Same transient-lock retry as
+                # /api/upload; if the file still can't be read back, a rescan
+                # simply finds it and notes it as the current list.
+                try:
+                    st = _retry_transient_lock(dest.stat)
+                except OSError:
+                    app.logger.exception("Couldn't read back the saved item list")
+                else:
+                    db.upsert_watched_file(
+                        conn, catalog_name, st.st_size, int(st.st_mtime), None, ITEM_LIST_STATUS,
+                        "The current item list.",
+                    )  # fmt: skip
                 # A dated copy for the record (last 6 months kept). Not
                 # worth failing an otherwise-complete upload over.
                 try:
