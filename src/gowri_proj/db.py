@@ -184,7 +184,14 @@ def _migrate(conn: sqlite3.Connection) -> None:
     if "value_tier_b_pct" not in existing:
         conn.execute("ALTER TABLE settings ADD COLUMN value_tier_b_pct INTEGER NOT NULL DEFAULT 90")
 
-    _dedupe_stock_entries(conn)
+    # Once the unique index exists, duplicates can't, so the dedupe scan is
+    # skipped: it read every stock_entries row on every connect() (~26 ms of
+    # ~28 ms at 255k rows, growing with every report) to find nothing.
+    has_unique_index = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_entries_report_sku'"
+    ).fetchone()
+    if not has_unique_index:
+        _dedupe_stock_entries(conn)
     # A backstop, not the primary defense — parser.py now aggregates
     # duplicate SKU rows within one report before they're ever inserted, so
     # this should never actually reject anything going forward. But adding
