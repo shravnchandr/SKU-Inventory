@@ -81,7 +81,10 @@ def _configure_error_log(app: Flask, log_dir: str) -> Path:
     path.mkdir(parents=True, exist_ok=True)
     log_path = path / ERROR_LOG_FILENAME
     handler = RotatingFileHandler(log_path, maxBytes=2_000_000, backupCount=3, encoding="utf-8")
-    handler.setLevel(logging.ERROR)
+    # WARNING, not ERROR: also keeps the notes an upload leaves when it only
+    # got saved by a fallback (save_staged_file), which say what Windows
+    # refused — the clue for the next time it fails outright.
+    handler.setLevel(logging.WARNING)
     handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
     setattr(handler, _ERROR_LOG_HANDLER_MARK, True)
     app.logger.addHandler(handler)

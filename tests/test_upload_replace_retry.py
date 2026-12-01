@@ -16,6 +16,7 @@ from unittest.mock import MagicMock, patch
 import openpyxl
 import pytest
 
+from src.gowri_proj import db
 from src.gowri_proj.webapp import (
     _replace_with_retry,
     _retry_transient_lock,
@@ -151,7 +152,7 @@ def test_upload_endpoint_retries_past_a_flaky_stat_after_a_successful_replace(tm
     assert calls["n"] == 3
 
 
-def test_upload_endpoint_reports_a_clean_message_when_stat_stays_locked(tmp_path):
+def test_upload_endpoint_still_imports_when_stat_stays_locked(tmp_path):
     app = create_app(
         db_path=str(tmp_path / "test.db"),
         uploads_dir=str(tmp_path / "uploads"),
@@ -185,12 +186,18 @@ def test_upload_endpoint_reports_a_clean_message_when_stat_stays_locked(tmp_path
             content_type="multipart/form-data",
         )
 
-    assert resp.status_code == 500
-    body = resp.get_json()
-    assert "couldn't read it back" in body["error"].lower()
+    # The file is saved; only reading it back failed. The month is imported
+    # anyway (refusing the whole upload over this kept the pharmacy from
+    # importing anything), fingerprinted with mtime 0 so a later rescan
+    # re-reads the file and puts the fingerprint right.
+    assert resp.status_code == 200, resp.get_json()
+    with db.connect(str(tmp_path / "test.db")) as conn:
+        row = db.get_watched_file(conn, "2627/stocknsales0826.xls")
+        assert db.has_data(conn)
+    assert row["status"] == "imported" and row["mtime"] == 0
 
 
-def test_upload_endpoint_surfaces_a_clean_message_instead_of_a_bare_500(tmp_path):
+def test_upload_endpoint_copies_when_the_rename_is_always_refused(tmp_path):
     app = create_app(
         db_path=str(tmp_path / "test.db"),
         uploads_dir=str(tmp_path / "uploads"),
@@ -216,9 +223,12 @@ def test_upload_endpoint_surfaces_a_clean_message_instead_of_a_bare_500(tmp_path
             content_type="multipart/form-data",
         )
 
-    assert resp.status_code == 500
-    body = resp.get_json()
-    assert "antivirus" in body["error"].lower() or "locked" in body["error"].lower()
+    # Renaming the staged file is refused every time (what the pharmacy PC
+    # does); copying it needs only read access, so the file is saved that way.
+    assert resp.status_code == 200, resp.get_json()
+    assert resp.get_json()["warning"] is None
+    saved = tmp_path / "uploads" / "2627" / "stocknsales0826.xls"
+    assert saved.read_bytes() == path.read_bytes()
 
 
 def test_staged_upload_cleanup_failure_does_not_override_the_caller_response(tmp_path):

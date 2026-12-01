@@ -691,10 +691,15 @@ setupDropzone({
     // Right after a new month lands is when a stale item list matters — say
     // so (just after the "Imported" toast, so the two don't overlap).
     if (data.item_list_reminder) setTimeout(() => toast(data.item_list_reminder.message), 400);
+    // Imported, but Windows wouldn't let the file itself be kept: say so on
+    // this upload's own line (it stays put, unlike a toast), with what was
+    // checked — the screenshot that comes back is then the diagnosis.
+    if (data.warning) setTimeout(() => toast(data.warning), 800);
     return `✓ ${data.period_start} to ${data.period_end} · ${data.sku_count.toLocaleString('en-IN')} SKUs` +
       (data.superseded_report_ids?.length
         ? ` (replaced ${data.superseded_report_ids.length} earlier report${data.superseded_report_ids.length === 1 ? '' : 's'} it overlapped)`
-        : '');
+        : '') +
+      (data.warning ? ` — ⚠ ${data.warning}` : '');
   },
   afterEach: refreshReportsFromServer,
 });
