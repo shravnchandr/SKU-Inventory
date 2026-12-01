@@ -5,12 +5,17 @@ fingerprint, a SKU's value segment)."""
 
 from __future__ import annotations
 
+import filecmp
 import hashlib
 import json
+import logging
 import os
+import shutil
+import stat as stat_mod
 import tempfile
 import time
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
@@ -116,6 +121,7 @@ def _staged_upload(file: FileStorage, filename: str, uploads_dir: Path):
     already os.replace'd it into its final destination.
     """
     uploads_dir.mkdir(parents=True, exist_ok=True)
+    _sweep_stale_staged_files(uploads_dir)
     fd, tmp_name = tempfile.mkstemp(
         prefix=".upload-", suffix=Path(filename).suffix, dir=uploads_dir
     )
@@ -210,6 +216,180 @@ def _replace_with_retry(src: Path, dest: Path, attempts: int = 10, delay: float 
             "showing in an Explorer preview pane. Close anything that might have it open "
             "(including any Explorer window previewing it) and try uploading again."
         ) from e
+
+
+STAGED_PREFIX = ".upload-"
+_STALE_STAGED_SECONDS = 60 * 60
+
+
+def _sweep_stale_staged_files(uploads_dir: Path) -> None:
+    """Delete .upload-* temp files more than an hour old: ones a failed save
+    couldn't clean up because something still had them locked (see
+    save_staged_file's copy fallback). Best-effort; a file still locked is
+    simply tried again next upload."""
+    cutoff = time.time() - _STALE_STAGED_SECONDS
+    for p in uploads_dir.glob(f"{STAGED_PREFIX}*"):
+        try:
+            if p.is_file() and p.stat().st_mtime < cutoff:
+                p.unlink()
+        except OSError:
+            continue
+
+
+@dataclass
+class SaveResult:
+    """How save_staged_file put the upload in place: "moved" (the normal
+    atomic rename), "copied" (the rename was refused, so the bytes were
+    copied instead) or "already_there" (the destination already held these
+    exact bytes)."""
+
+    how: str
+
+
+class UploadSaveError(OSError):
+    """The upload couldn't be put at its destination by any means.
+    `dest_existed` says whether a different file was already sitting there;
+    `diagnosis` is a short plain description of what was checked, for the
+    on-screen message (the pharmacy sends screenshots, not logs)."""
+
+    def __init__(self, message: str, dest_existed: bool, diagnosis: str, reason: str):
+        super().__init__(message)
+        self.dest_existed = dest_existed
+        self.diagnosis = diagnosis
+        self.reason = reason  # Windows' own error, e.g. "[WinError 5] Access is denied: ..."
+
+
+def _diagnose_save_failure(src: Path, dest: Path) -> dict[str, object]:
+    """What a failed save can tell us about *why*, checked once it's failed:
+    is a file already at the destination, is it read-only, can anything be
+    written in that folder at all, and can the staged upload still be read
+    (an antivirus scan can hold it). Every check is guarded — this runs only
+    to explain a failure and must never raise itself."""
+    facts: dict[str, object] = {}
+    try:
+        facts["destination exists"] = os.path.exists(dest)
+        if facts["destination exists"]:
+            facts["destination read-only"] = not (os.stat(dest).st_mode & stat_mod.S_IWRITE)
+    except OSError as e:
+        facts["destination check failed"] = str(e)
+    try:
+        fd, probe = tempfile.mkstemp(prefix=STAGED_PREFIX + "probe-", dir=dest.parent)
+        os.close(fd)
+        os.unlink(probe)
+        facts["folder writable"] = True
+    except OSError as e:
+        facts["folder writable"] = False
+        facts["folder error"] = str(e)
+    try:
+        with open(src, "rb") as f:
+            f.read(1)
+        facts["upload readable"] = True
+    except OSError as e:
+        facts["upload readable"] = False
+        facts["upload error"] = str(e)
+    return facts
+
+
+def _yes_no(v: object) -> str:
+    return "yes" if v is True else "no" if v is False else str(v)
+
+
+def save_staged_file(
+    src: Path,
+    dest: Path,
+    *,
+    log: logging.Logger | None = None,
+    attempts: int = 10,
+    delay: float = 0.75,
+) -> SaveResult:
+    """Put the staged upload `src` at `dest`, trying every way Windows
+    might allow before giving up.
+
+    os.replace alone kept failing on the pharmacy PC with "[WinError 5]
+    Access is denied" — on every retry, and after closing everything and
+    restarting — while the item list (same code, different folder and file
+    type) saved fine. Windows refuses that rename for several unrelated
+    reasons that look identical from here, so each is handled in turn:
+
+    1. The destination already holds exactly these bytes (the same file
+       re-uploaded, or already dropped into uploads/ by hand): nothing to
+       move — done.
+    2. The destination exists but is marked Read-only (a copied/exported
+       file often is): Windows won't replace a read-only file, ever. The
+       flag is cleared first.
+    3. The rename, retried for a few seconds (_retry_transient_lock).
+    4. If it's still refused and nothing is at the destination yet, copy
+       instead: a rename needs delete access to the staged file, which an
+       antivirus scan or the like can hold for a long time; copying only
+       needs to read it. The staged file is left for a later sweep
+       (_sweep_stale_staged_files). Never tried over an existing file —
+       copying truncates it first, so a failure halfway would destroy it.
+
+    If all of that fails, raises UploadSaveError with what was found
+    (_diagnose_save_failure), logged in full to the error log and
+    summarised in the message itself.
+    """
+    log = log or logging.getLogger(__name__)
+    if os.path.exists(dest):
+        try:
+            if filecmp.cmp(src, dest, shallow=False):
+                return SaveResult("already_there")
+        except OSError:
+            pass  # can't read it to compare: carry on and try replacing it
+        try:
+            mode = os.stat(dest).st_mode
+            if not mode & stat_mod.S_IWRITE:
+                os.chmod(dest, mode | stat_mod.S_IWRITE)
+                log.warning("Cleared Read-only on %s so the upload could replace it", dest)
+        except OSError:
+            log.warning("Couldn't clear Read-only on %s", dest, exc_info=True)
+
+    try:
+        _retry_transient_lock(lambda: os.replace(src, dest), attempts=attempts, delay=delay)
+        return SaveResult("moved")
+    except PermissionError as e:
+        replace_error = e
+
+    dest_existed = os.path.exists(dest)
+    if not dest_existed:
+        try:
+            _retry_transient_lock(
+                lambda: shutil.copyfile(src, dest), attempts=max(1, attempts // 3), delay=delay
+            )
+            if os.path.getsize(dest) == os.path.getsize(src):
+                log.warning("Saved %s by copying; renaming was refused (%s)", dest, replace_error)
+                return SaveResult("copied")
+            raise OSError("the copy came out a different size")
+        except OSError as e:
+            copy_error = e
+            try:
+                dest.unlink(missing_ok=True)  # never leave a half-written file behind
+            except OSError:
+                pass
+    else:
+        copy_error = None
+
+    facts = _diagnose_save_failure(src, dest)
+    log.error(
+        "Couldn't save upload %s -> %s. Rename: %s. Copy: %s. Checks: %s",
+        src, dest, replace_error, copy_error or "not tried (a file was already there)", facts,
+    )  # fmt: skip
+    diagnosis = ", ".join(
+        f"{k}: {_yes_no(v)}"
+        for k, v in facts.items()
+        if k in ("destination exists", "destination read-only", "folder writable", "upload readable")
+    )
+    if dest_existed:
+        message = (
+            f"Windows wouldn't let this file replace the copy already saved at {dest} "
+            f"({replace_error}). Something has that file open — most often Excel, or an Explorer "
+            "window previewing it. Close it and upload again."
+        )
+    else:
+        message = f"Windows wouldn't let this file be saved in {dest.parent} ({replace_error})."
+    raise UploadSaveError(
+        f"{message} [Checked: {diagnosis}]", dest_existed, diagnosis, str(replace_error)
+    )
 
 
 def _serialize_reports(reports_df: pd.DataFrame) -> list[dict]:

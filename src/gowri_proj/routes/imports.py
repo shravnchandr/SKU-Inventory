@@ -27,14 +27,15 @@ from ..sync import (
     sync_folder,
 )
 from ..web_helpers import (
+    UploadSaveError,
     _csv_response,
-    _replace_with_retry,
     _retry_transient_lock,
     _serialize_reports,
     _staged_upload,
     _validate_upload,
     item_list_reminder,
     quality_issues_fingerprint,
+    save_staged_file,
 )
 
 
@@ -236,36 +237,60 @@ def register(app: Flask, data: DataCache) -> None:
                 # by import_report itself, deleting the old overlapping
                 # report(s) — the newest upload always wins.
                 dest = uploads_dir / rel_name
-                dest.parent.mkdir(parents=True, exist_ok=True)
+                staged_size = tmp_path.stat().st_size
+                warning = None
                 try:
-                    _replace_with_retry(tmp_path, dest)
-                except OSError as e:
-                    # Nothing's touched the DB yet at this point, so it's
-                    # safe to just report this and stop.
-                    return jsonify(error=str(e)), 500
-                try:
-                    stat = _retry_transient_lock(dest.stat)
-                except PermissionError as e:
-                    # The file *is* saved at this point (the replace above
-                    # already succeeded) — just couldn't be read back for its
-                    # size/mtime, most likely the same kind of transient lock
-                    # as the replace itself. Nothing's touched the DB yet, so
-                    # it's still safe to stop here and ask for a retry rather
-                    # than import with a fingerprint we don't actually have.
-                    return jsonify(
-                        error=f"Saved the file but couldn't read it back afterward ({e}). "
-                        "This is usually a momentary antivirus lock — try uploading again."
-                    ), 500
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    saved = save_staged_file(tmp_path, dest, log=app.logger)
+                except UploadSaveError as e:
+                    if e.dest_existed:
+                        # A different file is already saved under this name
+                        # and can't be replaced: importing would leave the
+                        # folder disagreeing with the database. Nothing's
+                        # touched the DB yet, so stop here.
+                        return jsonify(error=str(e)), 500
+                    saved = None
+                    warning = (
+                        f"Imported — but Windows wouldn't let the file itself be kept in "
+                        f"{dest.parent}. The figures are in; nothing else needs doing for this "
+                        "month. Please send logs/error.log to whoever set up the app. "
+                        f"[{e.reason} · Checked: {e.diagnosis}]"
+                    )
+                except OSError as e:  # couldn't even create the FY folder
+                    app.logger.error("Couldn't create %s for an upload: %s", dest.parent, e)
+                    saved = None
+                    warning = (
+                        f"Imported — but Windows wouldn't let the folder {dest.parent} be "
+                        f"created ({e}), so the file itself wasn't kept. The figures are in. "
+                        "Please send logs/error.log to whoever set up the app."
+                    )
+                # The data matters more than the file: it's imported even
+                # when the file couldn't be kept (above) or read back
+                # (below). Rather than refusing the whole upload over a file
+                # Windows won't let this app touch — which kept the
+                # pharmacy from importing anything at all — the file is
+                # fingerprinted with its size and mtime 0 then: a re-upload
+                # of it is still recognised as this report's file, and a
+                # rescan that finds it later sees a changed file and
+                # re-reads it, which puts the fingerprint right.
+                stat = None
+                if saved is not None:
+                    try:
+                        stat = _retry_transient_lock(dest.stat)
+                    except OSError:
+                        app.logger.warning("Saved %s but couldn't read it back", dest, exc_info=True)
+                size, mtime = (stat.st_size, int(stat.st_mtime)) if stat else (staged_size, 0)
                 import_result = db.import_report(
                     conn, df, meta, rel_name, replace=(existing_report_id is not None)
                 )
                 db.upsert_watched_file(
                     conn,
                     rel_name,
-                    stat.st_size,
-                    int(stat.st_mtime),
+                    size,
+                    mtime,
                     import_result.report_id,
                     "imported",
+                    None if saved else "Imported, but the file couldn't be kept here.",
                 )
 
                 # Checked now, after the import, against whatever the latest
@@ -283,6 +308,7 @@ def register(app: Flask, data: DataCache) -> None:
                 sku_count=import_result.sku_count,
                 superseded_report_ids=import_result.superseded_report_ids,
                 item_list_reminder=reminder,
+                warning=warning,
             )
 
     @app.post("/api/upload-item-list")
@@ -340,7 +366,7 @@ def register(app: Flask, data: DataCache) -> None:
             catalog_name = item_catalog_filename(Path(filename).suffix)
             dest = uploads_dir / catalog_name
             try:
-                _replace_with_retry(tmp_path, dest)
+                save_staged_file(tmp_path, dest, log=app.logger)
             except OSError as e:
                 # The DB import above already committed — both the catalog
                 # itself and any rename it detected (item_name_changes) — if
