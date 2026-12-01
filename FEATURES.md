@@ -105,6 +105,7 @@ Rules that keep this safe:
 | Dashboard: dead-stock aging tiles filter the Dead stock list | 2026-12-01 | `085007a` | `merged/aging-filter` | No |
 | SKU popup: free/other/returned movements, mark where a period doesn't add up | 2026-12-01 | `944e6ba` | `merged/sku-detail-movements` | No |
 | Standalone dashboard: header cursor and short chart ticks match the web app | 2026-12-01 | `9836021` | `merged/standalone-parity` | No |
+| Fix: SKU popup titled with the resolved item; brand for unstocked items; standalone aging note | 2026-12-01 | `c840121` | `merged/sku-popup-followups` | No |
 
 ### Design audit, 2026-12-01: section 4 features
 
