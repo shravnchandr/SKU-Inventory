@@ -96,7 +96,6 @@
 const DATA = JSON.parse(document.getElementById('data').textContent);
 // fmtINR, fmtNum, renderLineChart, openSkuDetail, openBrandDetail, escapeHtml,
 // initCollapsibles are all defined once in base.html.
-const css = getComputedStyle(document.documentElement);
 
 document.getElementById('hdr-sub').textContent =
   (DATA.meta.location ? DATA.meta.location + ' · ' : '') +
@@ -108,7 +107,7 @@ document.getElementById('footer-note').textContent =
 // ---------- horizontal bar chart (single hue) ----------
 function renderBarChart(containerId, rows, valueFmt, onClick) {
   const max = Math.max(...rows.map(r => r.value), 1);
-  const color = css.getPropertyValue('--series-1').trim();
+  const color = 'var(--series-1)';
   const html = rows.map((r, i) => {
     const pct = Math.max(2, (100 * r.value / max));
     const label = escapeHtml(r.label);
@@ -161,7 +160,7 @@ selectLeaderboard('value');
   document.getElementById('trend-body').style.display = hasTrend ? '' : 'none';
   if (!hasTrend) return;
 
-  const seriesColor = css.getPropertyValue('--series-1').trim();
+  const seriesColor = 'var(--series-1)';
   renderLineChart('chart-trend-value', {
     labels: t.labels,
     series: [{ name: 'Inventory value', color: seriesColor, values: t.inventory_value }],
@@ -178,7 +177,7 @@ selectLeaderboard('value');
   const brandColorVars = ['--series-1', '--series-2', '--series-3', '--series-4', '--series-5'];
   const brandSeries = t.top_brands.map((brand, i) => ({
     name: brand,
-    color: css.getPropertyValue(brandColorVars[i % brandColorVars.length]).trim(),
+    color: `var(${brandColorVars[i % brandColorVars.length]})`,
     values: t.brand_units_sold[brand],
   }));
   if (brandSeries.length) {

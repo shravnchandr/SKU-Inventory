@@ -35,6 +35,7 @@
     --status-warning:  #fab219;
     --status-serious:  #ec835a;
     --status-critical: #d03b3b;
+    --status-neutral:  #7c5cbf;
 
     /* UI accent — separate from --series-1, which stays the colorblind-validated chart palette */
     --accent:        #0f766e;
@@ -82,6 +83,7 @@
       --status-warning:  #fab219;
       --status-serious:  #ec835a;
       --status-critical: #e66767;
+      --status-neutral:  #9878cc;
 
       --accent:        #0d9488;
       --accent-hover:  #2dd4bf;
@@ -112,6 +114,7 @@
     --status-warning:  #fab219;
     --status-serious:  #ec835a;
     --status-critical: #e66767;
+    --status-neutral:  #9878cc;
 
     --accent:        #0d9488;
     --accent-hover:  #2dd4bf;
@@ -401,7 +404,6 @@
 const DATA = JSON.parse(document.getElementById('data').textContent);
 const fmtINR = n => '₹' + Number(n).toLocaleString('en-IN', {maximumFractionDigits: 0});
 const fmtNum = n => Number(n).toLocaleString('en-IN', {maximumFractionDigits: 0});
-const css = getComputedStyle(document.documentElement);
 
 // Brand/SKU names come from an uploaded spreadsheet — never trust them when
 // building HTML with template strings + innerHTML.
@@ -422,8 +424,13 @@ function escapeHtml(s) {
   };
   const stored = safeStorage.get('inv-dash-theme');
   if (stored) document.documentElement.setAttribute('data-theme', stored);
+  // With nothing chosen yet, the page follows the computer's own setting —
+  // so on a dark-mode computer the first click must switch to *light*
+  // (it used to set "dark", which changed nothing until a second click).
+  const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
   btn.addEventListener('click', () => {
-    const cur = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    const now = document.documentElement.getAttribute('data-theme') || (prefersDark ? 'dark' : 'light');
+    const cur = now === 'dark' ? 'light' : 'dark';
     document.documentElement.setAttribute('data-theme', cur);
     safeStorage.set('inv-dash-theme', cur);
   });
@@ -449,7 +456,7 @@ document.getElementById('footer-note').textContent =
   const el = document.getElementById('gap-strip');
   el.style.display = '';
   el.classList.add('move-strip-notice');
-  el.innerHTML = `<span class="status-swatch" style="background:${css.getPropertyValue('--status-warning').trim()}"></span>` +
+  el.innerHTML = `<span class="status-swatch" style="background:var(--status-warning)"></span>` +
     `Sales pace is based on an incomplete history — ${fmtNum(totalDays)} day${totalDays === 1 ? '' : 's'} missing ` +
     `within the trailing ${DATA.meta.trailing_days}-day window, so it likely understates the real rate.`;
 })();
@@ -472,14 +479,14 @@ document.getElementById('kpi-row').innerHTML = kpis.map(k =>
   const el = document.getElementById('move-strip');
   if (oos === 0 && low === 0) {
     el.classList.remove('move-strip-urgent');
-    el.innerHTML = `<span class="status-swatch" style="background:${css.getPropertyValue('--status-good').trim()}"></span>` +
+    el.innerHTML = `<span class="status-swatch" style="background:var(--status-good)"></span>` +
       `Nothing urgent — no SKUs out of stock or running low.`;
   } else {
     const parts = [];
     if (oos > 0) parts.push(`<strong>${fmtNum(oos)}</strong> out of stock`);
     if (low > 0) parts.push(`<strong>${fmtNum(low)}</strong> low stock`);
     el.classList.add('move-strip-urgent');
-    el.innerHTML = `<span class="status-swatch" style="background:${css.getPropertyValue('--status-critical').trim()}"></span>` +
+    el.innerHTML = `<span class="status-swatch" style="background:var(--status-critical)"></span>` +
       `${parts.join(', ')} — <a href="#action-hero">review below ↓</a>`;
   }
 })();
@@ -506,7 +513,7 @@ if (DATA.quality_issues && DATA.quality_issues.length) {
 // ---------- horizontal bar chart (single hue) ----------
 function renderBarChart(containerId, rows, valueFmt) {
   const max = Math.max(...rows.map(r => r.value), 1);
-  const color = css.getPropertyValue('--series-1').trim();
+  const color = 'var(--series-1)';
   const html = rows.map(r => {
     const pct = Math.max(2, (100 * r.value / max));
     const label = escapeHtml(r.label);
@@ -671,7 +678,7 @@ function renderLineChart(containerId, { labels, series, yFormat, showLegend }) {
   document.getElementById('trend-body').style.display = hasTrend ? '' : 'none';
   if (!hasTrend) return;
 
-  const seriesColor = css.getPropertyValue('--series-1').trim();
+  const seriesColor = 'var(--series-1)';
   renderLineChart('chart-trend-value', {
     labels: t.labels,
     series: [{ name: 'Inventory value', color: seriesColor, values: t.inventory_value }],
@@ -688,7 +695,7 @@ function renderLineChart(containerId, { labels, series, yFormat, showLegend }) {
   const brandColorVars = ['--series-1', '--series-2', '--series-3', '--series-4', '--series-5'];
   const brandSeries = t.top_brands.map((brand, i) => ({
     name: brand,
-    color: css.getPropertyValue(brandColorVars[i % brandColorVars.length]).trim(),
+    color: `var(${brandColorVars[i % brandColorVars.length]})`,
     values: t.brand_units_sold[brand],
   }));
   if (brandSeries.length) {
@@ -731,7 +738,7 @@ const maxCount = Math.max(
   1
 );
 function statusRowHtml(s, { clickable, active } = {}) {
-  const color = css.getPropertyValue(s.color_var).trim() || '#2a78d6';
+  const color = `var(${s.color_var}, #2a78d6)`;
   const pct = (100 * s.count / maxCount).toFixed(1);
   const cls = clickable ? ` status-item-clickable${active ? ' active' : ''}` : ' status-item-static';
   const attrs = clickable ? `data-tab="${s.status}"` : '';
@@ -862,10 +869,14 @@ function getFilteredSortedRows(key) {
     (r.brand || '').toLowerCase().includes(q) || (r.sku || '').toLowerCase().includes(q)
   );
   rows = rows.slice().sort((a, b) => {
-    let av = a[st.sortKey], bv = b[st.sortKey];
-    if (av === null || av === undefined) av = st.sortDir === 'asc' ? Infinity : -Infinity;
-    if (bv === null || bv === undefined) bv = st.sortDir === 'asc' ? Infinity : -Infinity;
-    if (typeof av === 'string') return st.sortDir === 'asc' ? av.localeCompare(bv) : bv.localeCompare(av);
+    const av = a[st.sortKey], bv = b[st.sortKey];
+    // A missing value (no brand, ∞ days of cover) sorts last either way —
+    // decided before the text/number split: swapping it for ±Infinity
+    // first made a missing brand next to a real one call
+    // (-Infinity).localeCompare(...), which throws.
+    const aMissing = av === null || av === undefined, bMissing = bv === null || bv === undefined;
+    if (aMissing || bMissing) return aMissing === bMissing ? 0 : (aMissing ? 1 : -1);
+    if (typeof av === 'string') return st.sortDir === 'asc' ? av.localeCompare(String(bv)) : String(bv).localeCompare(av);
     return st.sortDir === 'asc' ? av - bv : bv - av;
   });
   return rows;
