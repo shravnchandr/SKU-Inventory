@@ -621,7 +621,9 @@ def summarize_history(
             + trailing_entries["purchase_free"]
             + trailing_entries["other_receipt"]
         )
-        .sort_values("period_end")
+        # period_start breaks a period_end tie, the same "latest report"
+        # order used everywhere else, so "first" is always the same row.
+        .sort_values(["period_end", "period_start"])
         .groupby("sku")
         .agg(
             trailing_opening=("opening_stock", "first"),
@@ -1223,7 +1225,7 @@ def sku_history(all_entries: pd.DataFrame, sku: str) -> list[dict]:
     show its full history across that rename, not just what happened under
     whichever brand label the caller passed in.
     """
-    rows = all_entries[all_entries["sku"] == sku].sort_values("period_end")
+    rows = all_entries[all_entries["sku"] == sku].sort_values(["period_end", "period_start"])
     return [
         {
             "label": _period_label(r["period_start"].date(), r["period_end"].date()),
@@ -1249,7 +1251,7 @@ def brand_history(all_entries: pd.DataFrame, brand: str) -> list[dict]:
             period_start=("period_start", "first"),
             period_end=("period_end", "first"),
         )
-        .sort_values("period_end")
+        .sort_values(["period_end", "period_start"])
     )
     return [
         {

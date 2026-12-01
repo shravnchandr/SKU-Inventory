@@ -276,7 +276,10 @@ def _build_dashboard(args: argparse.Namespace) -> None:
         print(f"Excel workbook written to {excel_path.resolve()}")
 
     if args.open:
-        webbrowser.open(f"file://{out_path.resolve()}")
+        # as_uri(), not "file://" + path: it percent-encodes spaces (this
+        # project lives under "Gowri Projects") and writes Windows drive
+        # paths as file:///C:/..., which a hand-built string got wrong.
+        webbrowser.open(out_path.resolve().as_uri())
 
 
 def _add_dashboard_args(p: argparse.ArgumentParser) -> None:
