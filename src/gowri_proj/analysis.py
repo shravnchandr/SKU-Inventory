@@ -1284,6 +1284,14 @@ def sku_history(all_entries: pd.DataFrame, sku: str) -> list[dict]:
             "sales": float(r["sales"]),
             "closing_stock": float(r["closing_stock"]),
             "value": float(r["value"]),
+            # The rest of the period's movements — what explains a Returned
+            # status (other_issue) or numbers that don't add up — and that
+            # balance itself, by the same rule as the data-quality check.
+            "purchase_free": float(r["purchase_free"]),
+            "other_receipt": float(r["other_receipt"]),
+            "sales_free": float(r["sales_free"]),
+            "other_issue": float(r["other_issue"]),
+            "balance_diff": round(float(_stock_balance_diff(r)), 2),
         }
         for _, r in rows.iterrows()
     ]

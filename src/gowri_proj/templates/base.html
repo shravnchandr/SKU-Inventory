@@ -451,6 +451,12 @@
   .lc-tooltip .lc-tt-swatch { width: 8px; height: 8px; border-radius: 2px; flex: 0 0 auto; }
 
   .detail-eyebrow { color: var(--text-muted); font-size: var(--text-sm); margin-bottom: 2px; }
+  .detail-note { font-size: var(--text-sm); color: var(--text-secondary); margin-top: 8px; }
+  /* Period, then numbers: only the first column is text (the default
+     left-aligns the first two, for brand + SKU tables). */
+  table.data-table.period-table :is(th, td):nth-child(2) { text-align: right; }
+  table.data-table.period-table td:first-child { white-space: nowrap; }
+  .unbalanced { color: var(--status-warning-text); cursor: help; }
   /* Text that opens something (a brand, an item's history): looks like the
      text around it until hovered. */
   .link-btn {
@@ -1113,6 +1119,27 @@ function openSkuDetail(brand, sku) {
       ? `<div class="segment-policy"><strong>${escapeHtml(data.value_segment.tier_label)} · ${escapeHtml(data.value_segment.movement_label)}:</strong> ${escapeHtml(data.value_segment.policy)}</div>`
       : '';
 
+    // Movements beyond purchased/sold, as columns only when this item has
+    // any: free goods, other receipts (e.g. transfers in), and other issues
+    // (returns to the supplier, write-offs) — the reason a zero-stock item
+    // shows as Returned rather than Out of stock.
+    const MOVEMENTS = [
+      { key: 'purchase_free', label: 'Free in', side: 'in' },
+      { key: 'other_receipt', label: 'Other in', side: 'in' },
+      { key: 'sales_free', label: 'Free out', side: 'out' },
+      { key: 'other_issue', label: 'Returned / other out', side: 'out' },
+    ].filter(c => data.history.some(h => h[c.key]));
+    const extraIn = MOVEMENTS.filter(c => c.side === 'in');
+    const extraOut = MOVEMENTS.filter(c => c.side === 'out');
+    const unbalanced = h => Math.abs(h.balance_diff || 0) > 0.5;
+    const notes = [];
+    if (extraOut.some(c => c.key === 'other_issue')) {
+      notes.push('<b>Returned / other out</b> is stock that left without being sold — sent back to the supplier, written off or transferred.');
+    }
+    if (data.history.some(unbalanced)) {
+      notes.push('⚠ marks a period whose numbers don\'t add up in the source file (see Data quality on Reports).');
+    }
+    const movementNote = notes.length ? `<div class="detail-note">${notes.join(' ')}</div>` : '';
     // Earlier names this item's history was joined up from (identity.py) —
     // so "why does this have 11 months of history when the name is new?"
     // answers itself.
@@ -1131,20 +1158,23 @@ function openSkuDetail(brand, sku) {
       <div id="sku-detail-chart"></div>
       <div class="detail-section-title">By period</div>
       <div class="table-scroll" style="max-height:220px">
-        <table class="data-table">
-          <thead><tr><th>Period</th><th>Opening</th><th>Purchased</th><th>Sold</th><th>Closing</th><th>Value (₹)</th></tr></thead>
+        <table class="data-table period-table">
+          <thead><tr><th>Period</th><th>Opening</th><th>Purchased</th>${extraIn.map(c => `<th>${c.label}</th>`).join('')}<th>Sold</th>${extraOut.map(c => `<th>${c.label}</th>`).join('')}<th>Closing</th><th>Value (₹)</th></tr></thead>
           <tbody>${data.history.slice().reverse().map(h => `
             <tr>
               <td style="text-align:left">${escapeHtml(h.label)}</td>
               <td>${fmtNum(h.opening_stock)}</td>
               <td>${fmtNum(h.purchase)}</td>
+              ${extraIn.map(c => `<td>${fmtNum(h[c.key])}</td>`).join('')}
               <td>${fmtNum(h.sales)}</td>
-              <td>${fmtNum(h.closing_stock)}</td>
+              ${extraOut.map(c => `<td>${fmtNum(h[c.key])}</td>`).join('')}
+              <td>${unbalanced(h) ? `<span class="unbalanced" title="Opening + everything in − everything out doesn't equal closing (off by ${fmtNum(h.balance_diff)}) — as reported in the source file">⚠ </span>` : ''}${fmtNum(h.closing_stock)}</td>
               <td>${fmtINR(h.value)}</td>
             </tr>`).join('')}
           </tbody>
         </table>
-      </div>`;
+      </div>
+      ${movementNote}`;
 
     if (data.history.length >= 2) {
       // Fixed categorical order (not cycled) — same series/color always
