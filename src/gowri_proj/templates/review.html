@@ -89,6 +89,16 @@ function nameDiffHtml(name, other) {
   });
 }
 
+// A name that opens that item's month-by-month history, so both sides of
+// a pair can be checked before deciding.
+function nameLink(name, html, brand) {
+  return `<button class="link-btn" type="button" data-sku="${escapeHtml(name)}" data-brand="${escapeHtml(brand || '')}" title="See this item's history">${html}</button>`;
+}
+document.getElementById('renames-body')?.addEventListener('click', e => {
+  const b = e.target.closest('button[data-sku]');
+  if (b) openSkuDetail(b.dataset.brand, b.dataset.sku);
+});
+
 async function loadRenames() {
   const card = document.getElementById('card-renames');
   if (!card) return;
@@ -151,8 +161,8 @@ function renderRenames() {
       const done = renames.local.get(renameKey(r.old_name, r.new_name));
       return `<tr data-i="${i}"${done ? ' class="decided"' : ''}>
         <td>${escapeHtml(r.brand || '–')}</td>
-        <td>${nameDiffHtml(r.old_name, r.new_name)}</td>
-        <td>${nameDiffHtml(r.new_name, r.old_name)}</td>
+        <td>${nameLink(r.old_name, nameDiffHtml(r.old_name, r.new_name), r.brand)}</td>
+        <td>${nameLink(r.new_name, nameDiffHtml(r.new_name, r.old_name), r.brand)}</td>
         <td class="nowrap">${escapeHtml(fmtIsoDate(r.period_start, { monthOnly: true }))}</td>
         <td class="num">${fmtNum(r.stock)}</td>
         <td class="actions">${done
@@ -164,8 +174,8 @@ function renderRenames() {
     table = `<table class="data-table table-text renames"><thead><tr><th>Name</th><th>Same item as</th><th>How</th><th></th></tr></thead><tbody>${page.map((r, i) => {
       const done = renames.local.get(renameKey(r.old_name, r.new_name));
       return `<tr data-i="${i}"${done ? ' class="decided"' : ''}>
-        <td>${nameDiffHtml(r.old_name, r.new_name)}</td>
-        <td>${nameDiffHtml(r.new_name, r.old_name)}</td>
+        <td>${nameLink(r.old_name, nameDiffHtml(r.old_name, r.new_name), r.brand)}</td>
+        <td>${nameLink(r.new_name, nameDiffHtml(r.new_name, r.old_name), r.brand)}</td>
         <td>${escapeHtml(REASON_LABELS[r.reason] || r.reason)}</td>
         <td class="actions">${done
           ? `Split <button class="btn btn-sm" data-act="undo" type="button">Undo</button>`
@@ -178,8 +188,8 @@ function renderRenames() {
       const label = r.decision === 'merge' ? 'Same item' : 'Different items';
       const note = r.effect && r.effect !== 'merged' && r.effect !== 'kept separate' ? ` <span style="color:var(--text-muted)">(${escapeHtml(r.effect)})</span>` : '';
       return `<tr data-i="${i}"${undone ? ' class="decided"' : ''}>
-        <td>${escapeHtml(r.old_name)}</td>
-        <td>${escapeHtml(r.new_name)}</td>
+        <td>${nameLink(r.old_name, escapeHtml(r.old_name))}</td>
+        <td>${nameLink(r.new_name, escapeHtml(r.new_name))}</td>
         <td>${label}${note}</td>
         <td>${fmtDateTime(r.decided_at) || '–'}</td>
         <td class="actions">${undone ? 'Undone' : '<button class="btn btn-sm" data-act="undo" type="button">Undo</button>'}</td>

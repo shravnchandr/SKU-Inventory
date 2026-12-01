@@ -427,7 +427,7 @@ async function loadImportHealth({ cached = false } = {}) {
               <div class="table-x"><table class="data-table table-text unmatched-skus" style="width:100%">
                 <thead><tr><th>Change</th><th>Brand</th><th>SKU</th><th class="num">Closing stock</th><th class="num">Value</th></tr></thead>
                 <tbody>${churnRows.map(r => `
-                  <tr>
+                  <tr class="row-clickable" data-brand="${escapeHtml(r.brand || '')}" data-sku="${escapeHtml(r.sku)}">
                     <td>${r.change}</td>
                     <td>${escapeHtml(r.brand || '–')}</td>
                     <td>${escapeHtml(r.sku)}</td>
@@ -440,6 +440,8 @@ async function loadImportHealth({ cached = false } = {}) {
           </details>`);
       }
       churnEl.innerHTML = rows.join('');
+      // Every SKU listed here opens its history, as it does on the Dashboard.
+      makeRowsClickable(churnEl, tr => openSkuDetail(tr.dataset.brand, tr.dataset.sku));
       if (hasChurn) initCollapsibles();
       document.getElementById('jump-to-catalog')?.addEventListener('click', (ev) => {
         ev.preventDefault();
@@ -474,7 +476,7 @@ async function loadImportHealth({ cached = false } = {}) {
         <div class="table-x"><table class="data-table table-text problem-files" style="width:100%; margin-top:8px">
           <thead><tr><th>Brand</th><th>SKU</th><th>Period</th><th>Issue</th></tr></thead>
           <tbody>${quality.items.map(i => `
-            <tr>
+            <tr class="row-clickable" data-brand="${escapeHtml(i.brand || '')}" data-sku="${escapeHtml(i.sku)}">
               <td>${escapeHtml(i.brand)}</td>
               <td>${escapeHtml(i.sku)}</td>
               <td>${escapeHtml(i.period_label)}</td>
@@ -484,6 +486,7 @@ async function loadImportHealth({ cached = false } = {}) {
         </table></div>
         ${quality.items.length < quality.total ? `<div class="card-sub" style="margin-top:6px">(showing the first ${quality.items.length} of ${quality.total})</div>` : ''}`;
       document.getElementById('quality-dismiss')?.addEventListener('click', () => setQualityDismissed(quality, true));
+      makeRowsClickable(qualityEl, tr => openSkuDetail(tr.dataset.brand, tr.dataset.sku));
     }
 
     renderCatalogCard(data.item_catalog, unmatched);
@@ -549,7 +552,7 @@ function renderCatalogCard(catalog, unmatched) {
         <div class="table-x"><table class="data-table table-text unmatched-skus" style="width:100%">
           <thead><tr><th>Brand</th><th>SKU</th><th class="num">Closing stock</th><th class="num">Value</th></tr></thead>
           <tbody>${items.map(u => `
-            <tr>
+            <tr class="row-clickable" data-brand="${escapeHtml(u.brand || '')}" data-sku="${escapeHtml(u.sku)}">
               <td>${escapeHtml(u.brand || '–')}</td>
               <td>${escapeHtml(u.sku)}</td>
               <td class="num">${u.closing_stock.toLocaleString('en-IN')}</td>
@@ -560,6 +563,7 @@ function renderCatalogCard(catalog, unmatched) {
       </div>
     </details>`;
   initCollapsibles();
+  makeRowsClickable(unmatchedEl, tr => openSkuDetail(tr.dataset.brand, tr.dataset.sku));
 }
 
 async function refreshReportsFromServer() {
