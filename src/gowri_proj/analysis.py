@@ -98,6 +98,8 @@ class DeadStockAgingBucket(TypedDict):
     bucket: str
     count: int
     value: float
+    min_days: int  # days since activity, inclusive
+    max_days: int | None  # exclusive; None for the open-ended last bucket
 
 
 class ValueSegmentSummary(TypedDict):
@@ -474,6 +476,10 @@ def _dead_stock_aging(
                 "bucket": label,
                 "count": len(bucket),
                 "value": round(float(bucket["value"].sum()), 2),
+                # The range itself, so the dashboard can filter the dead-stock
+                # table to a tile without parsing its label.
+                "min_days": low,
+                "max_days": high,
             }
         )
     return aging

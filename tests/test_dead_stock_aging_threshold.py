@@ -24,7 +24,7 @@ def test_tiles_add_up_to_the_dead_stock_total(threshold):
 
 def test_sixty_day_threshold_adds_a_sixty_to_eighty_nine_tile():
     aging = _dead_stock_aging(_dead(60, 75, 89, 100), 60)
-    assert aging[0] == {"bucket": "60-89", "count": 3, "value": 3.0}
+    assert aging[0] == {"bucket": "60-89", "count": 3, "value": 3.0, "min_days": 60, "max_days": 90}
     assert aging[1]["bucket"] == "90-179"
 
 
