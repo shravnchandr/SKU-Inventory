@@ -76,12 +76,7 @@ def register(app: Flask, data: DataCache) -> None:
             return jsonify(
                 error="Expected old_name, new_name and a decision of 'merge' or 'separate'."
             ), 400
-        resolution = current_identity()
-        if (
-            resolution is None
-            or old not in resolution.display_name
-            or new not in resolution.display_name
-        ):
+        if not data.names_known(old, new):
             return jsonify(error="Those names aren't in any imported report."), 404
         with db.connect(app.config["DB_PATH"]) as conn:
             db.set_merge_decision(conn, old, new, decision)
@@ -138,9 +133,9 @@ def register(app: Flask, data: DataCache) -> None:
     @app.get("/api/review-count")
     def api_review_count():
         """How many renamed items are waiting for a decision — for the
-        badge on the top bar's Review tab, on every page."""
-        _, summary, _ = get_current_data()
+        badge on the top bar's Review tab, on every page. Only the name
+        grouping: asking for the full summary here made every Review
+        decision (which invalidates it) pay for a dashboard rebuild just to
+        update this number."""
         resolution = current_identity()
-        return jsonify(
-            pending=len(resolution.suggestions) if summary is not None and resolution else 0
-        )
+        return jsonify(pending=len(resolution.suggestions) if resolution else 0)
