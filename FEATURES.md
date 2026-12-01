@@ -99,6 +99,34 @@ Rules that keep this safe:
 | Design: WCAG AA contrast on every page in both themes; link-buttons, header cursor, chart ticks, download icon | 2026-12-01 | `eee99d6` | `merged/contrast-visual` | No |
 | Design: one date format, one table style, one table-button style; copy matches the rules | 2026-12-01 | `e0dc871` | `merged/ui-consistency` | No |
 | Design: keyboard and accessibility (dialog stack, search arrows, focus rings), two-line status rows, phone layout | 2026-12-01 | `97733f5` | `merged/keyboard-a11y` | No |
+| SKUs open their history from Reports and Review; brand opens from the SKU popup | 2026-12-01 | `153a5a9` | `merged/clickable-skus` | No |
+| Test fix: focus-ring guard checks membership (don't revert on its own) | 2026-12-01 | `e346a74` | `merged/focus-ring-test` | No |
+| Dashboard: "Your move" counts open their own list | 2026-12-01 | `f5b61db` | `merged/move-strip-links` | No |
+| Dashboard: dead-stock aging tiles filter the Dead stock list | 2026-12-01 | `085007a` | `merged/aging-filter` | No |
+| SKU popup: free/other/returned movements, mark where a period doesn't add up | 2026-12-01 | `944e6ba` | `merged/sku-detail-movements` | No |
+
+### Design audit, 2026-12-01: section 4 features
+
+The four ideas picked from the audit's workflow section, each checked in
+headless Chrome on real data (19 checks in scratchpad `uifeat.py`).
+
+- **Clickable SKUs** `153a5a9`: rows in New and vanished, Data quality
+  and Unmatched SKUs on Reports, and both names in every Review pair,
+  open the SKU's history. The SKU popup's brand opens the brand.
+  `/api/sku-detail` now resolves a name as it appeared in a file to the
+  item it's joined under; those names used to get "No history found".
+- **"Your move" links** `f5b61db`: each count opens its own tab.
+- **Aging filter** `085007a`: a dead-stock aging tile narrows the Dead
+  stock list (and its Export CSV) to that range. Buckets carry
+  `min_days`/`max_days`.
+- **SKU popup movements** `944e6ba`: Free in/out, Other in, Returned /
+  other out columns when the item has them, and a mark on periods whose
+  numbers don't add up.
+
+**Revert order:** `f5b61db`, `085007a` and `944e6ba` each revert on their
+own. To revert `153a5a9`, revert `944e6ba` first. Don't revert
+`e346a74` on its own: it only fixes a test, and reverting it brings
+back the brittle check that fails.
 
 ### Design audit, 2026-12-01: sections 1–3
 
