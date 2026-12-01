@@ -235,8 +235,10 @@
     border-radius: var(--radius-sm); margin: 0 -8px; padding: 6px 8px; border: 1px solid transparent;
   }
   .status-swatch { width: 10px; height: 10px; border-radius: 3px; flex: 0 0 auto; }
-  .status-name { width: 110px; flex: 0 0 auto; font-size: var(--text-md); font-weight: 600; }
-  .status-blurb { flex: 1; font-size: var(--text-sm); color: var(--text-muted); }
+  /* Name with its blurb underneath (same layout as the web dashboard). */
+  .status-label { flex: 0 0 260px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .status-name { font-size: var(--text-md); font-weight: 600; }
+  .status-blurb { font-size: var(--text-sm); color: var(--text-muted); line-height: 1.35; }
   .status-track { flex: 1 1 240px; height: 14px; background: var(--gridline); border-radius: 4px; position: relative; }
   .status-fill { position: absolute; left: 0; top: 0; height: 100%; border-radius: 4px; min-width: 3px; }
   .status-nums { flex: 0 0 auto; width: 190px; text-align: right; font-size: var(--text-sm); font-variant-numeric: tabular-nums; color: var(--text-secondary); }
@@ -253,7 +255,10 @@
     background: var(--surface-2); border: 1px solid var(--border);
     border-radius: var(--radius-lg); padding: 10px 16px; font-size: var(--text-md);
   }
-  .move-strip .status-swatch { width: 8px; height: 8px; }
+  .move-strip .status-swatch { width: 8px; height: 8px; flex: 0 0 auto; }
+  /* All the text is one flex item, so it wraps as a sentence — as separate
+     items, each phrase and number became its own narrow column on phones. */
+  .move-strip-text { flex: 1 1 auto; min-width: 0; }
   .move-strip a { color: var(--accent-text); font-weight: 600; text-decoration: none; }
 
   /* See templates/dashboard.html's copy of this rule for the full
@@ -470,8 +475,8 @@ document.getElementById('footer-note').textContent =
   el.style.display = '';
   el.classList.add('move-strip-notice');
   el.innerHTML = `<span class="status-swatch" style="background:var(--status-warning)"></span>` +
-    `Sales pace is based on an incomplete history — ${fmtNum(totalDays)} day${totalDays === 1 ? '' : 's'} missing ` +
-    `within the trailing ${DATA.meta.trailing_days}-day window, so it likely understates the real rate.`;
+    `<span class="move-strip-text">Sales pace is based on an incomplete history — ${fmtNum(totalDays)} day${totalDays === 1 ? '' : 's'} missing ` +
+    `within the trailing ${DATA.meta.trailing_days}-day window, so it likely understates the real rate.</span>`;
 })();
 
 // ---------- KPI tiles ----------
@@ -493,14 +498,14 @@ document.getElementById('kpi-row').innerHTML = kpis.map(k =>
   if (oos === 0 && low === 0) {
     el.classList.remove('move-strip-urgent');
     el.innerHTML = `<span class="status-swatch" style="background:var(--status-good)"></span>` +
-      `Nothing urgent — no SKUs out of stock or running low.`;
+      `<span class="move-strip-text">Nothing urgent — no SKUs out of stock or running low.</span>`;
   } else {
     const parts = [];
     if (oos > 0) parts.push(`<strong>${fmtNum(oos)}</strong> out of stock`);
     if (low > 0) parts.push(`<strong>${fmtNum(low)}</strong> low stock`);
     el.classList.add('move-strip-urgent');
     el.innerHTML = `<span class="status-swatch" style="background:var(--status-critical)"></span>` +
-      `${parts.join(', ')} — <a href="#action-hero">review below ↓</a>`;
+      `<span class="move-strip-text">${parts.join(', ')} — <a href="#action-hero">review below ↓</a></span>`;
   }
 })();
 
@@ -758,10 +763,9 @@ function statusRowHtml(s, { clickable, active } = {}) {
   return `
     <div class="status-item${cls}" ${attrs}>
       <span class="status-swatch" style="background:${color}"></span>
-      <span class="status-name">${s.label}</span>
+      <span class="status-label"><span class="status-name">${s.label}</span><span class="status-blurb">${s.blurb}</span></span>
       <span class="status-track"><span class="status-fill" style="width:${pct}%;background:${color}"></span></span>
       <span class="status-nums">${fmtNum(s.count)} SKUs · ${fmtINR(s.value)}</span>
-      <span class="status-blurb">${s.blurb}</span>
     </div>`;
 }
 statusTabsEl.innerHTML =
