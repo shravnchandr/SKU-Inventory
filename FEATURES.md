@@ -104,6 +104,7 @@ Rules that keep this safe:
 | Dashboard: "Your move" counts open their own list | 2026-12-01 | `f5b61db` | `merged/move-strip-links` | No |
 | Dashboard: dead-stock aging tiles filter the Dead stock list | 2026-12-01 | `085007a` | `merged/aging-filter` | No |
 | SKU popup: free/other/returned movements, mark where a period doesn't add up | 2026-12-01 | `944e6ba` | `merged/sku-detail-movements` | No |
+| Standalone dashboard: header cursor and short chart ticks match the web app | 2026-12-01 | `9836021` | `merged/standalone-parity` | No |
 
 ### Design audit, 2026-12-01: section 4 features
 
