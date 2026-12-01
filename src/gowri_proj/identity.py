@@ -286,8 +286,13 @@ def find_handoffs(entries: pd.DataFrame) -> list[Handoff]:
     for prev_id, cur_id in pairwise(ids):
         prev, cur = by_report[prev_id], by_report[cur_id]
         prev_names, cur_names = set(prev["sku"]), set(cur["sku"])
-        vanished = prev[~prev["sku"].isin(cur_names) & (prev["closing_stock"] > 0)]
-        new = cur[~cur["sku"].isin(prev_names) & (cur["opening_stock"] > 0)]
+        # Brand is the join key below, and pandas joins a missing key to
+        # every other missing key — two unrelated items that each happen to
+        # sit above the first brand header aren't "the same brand".
+        vanished = prev[
+            ~prev["sku"].isin(cur_names) & (prev["closing_stock"] > 0) & prev["brand"].notna()
+        ]
+        new = cur[~cur["sku"].isin(prev_names) & (cur["opening_stock"] > 0) & cur["brand"].notna()]
         if vanished.empty or new.empty:
             continue
         pairs = vanished[["sku", "brand", "closing_stock"]].merge(
@@ -353,6 +358,18 @@ def resolve(
             return True
         return False
 
+    def _merge_all(members: list[str], reason: str, **kw) -> None:
+        # Each name joins the first earlier name it's allowed to — not just
+        # members[0]. With [A, B, C] and A blocked from both (marked as a
+        # different item, or in the same report), B and C used to stay
+        # apart too, though nothing stopped *them* merging.
+        placed: list[str] = []
+        for m in members:
+            for p in placed:
+                if groups.find(p) == groups.find(m) or _merge(p, m, reason, **kw):
+                    break
+            placed.append(m)
+
     rows = list(decisions.itertuples(index=False)) if decisions is not None else []
     known = groups.parent
 
@@ -371,8 +388,7 @@ def resolve(
             by_code[c].append(n)
     for members in by_code.values():
         exact = [m for m in members if looked_up[m][1]]
-        for other in exact[1:]:
-            _merge(exact[0], other, REASON_CODE, allow_cooccurring=True)
+        _merge_all(exact, REASON_CODE, allow_cooccurring=True)
         placed = list(exact)
         for m in (m for m in members if not looked_up[m][1]):
             match = next((p for p in placed if same_spelling(p, m)), None)
@@ -407,8 +423,7 @@ def resolve(
     for n in names:
         by_base[base_name(n)].append(n)
     for members in by_base.values():
-        for other in members[1:]:
-            _merge(members[0], other, REASON_TAG)
+        _merge_all(members, REASON_TAG)
 
     # 4 + suggestions. Stock carried over between consecutive reports.
     suggestions: list[dict] = []
