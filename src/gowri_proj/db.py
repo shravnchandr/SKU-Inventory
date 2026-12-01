@@ -9,6 +9,7 @@ old .xls files.
 
 from __future__ import annotations
 
+import math
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -225,9 +226,28 @@ def _dedupe_stock_entries(conn: sqlite3.Connection) -> None:
         {"brand": "first", **{col: "sum" for col in _STOCK_ENTRY_NUMERIC_COLS}}
     )
     conn.execute("DELETE FROM stock_entries")
-    deduped[["report_id", "brand", "sku"] + _STOCK_ENTRY_NUMERIC_COLS].to_sql(
-        "stock_entries", conn, if_exists="append", index=False
+    _insert_frame(
+        conn, "stock_entries", deduped[["report_id", "brand", "sku"] + _STOCK_ENTRY_NUMERIC_COLS]
     )
+
+
+def _insert_frame(conn: sqlite3.Connection, table: str, df: pd.DataFrame) -> None:
+    """Append every row of `df` to `table` inside the caller's transaction.
+
+    Not DataFrame.to_sql: on a plain sqlite3 connection pandas wraps the
+    insert in its own transaction and *commits the whole connection* when
+    it finishes — everything the caller did before it (a DELETE, another
+    table's insert) became permanent mid-operation, so a later failure
+    couldn't be rolled back. executemany leaves committing to the caller.
+    Missing values (NaN/None) are stored as NULL, as to_sql did.
+    """
+    cols = list(df.columns)
+    placeholders = ", ".join("?" * len(cols))
+    rows = (
+        tuple(None if isinstance(v, float) and math.isnan(v) else v for v in row)
+        for row in df.itertuples(index=False, name=None)
+    )
+    conn.executemany(f"INSERT INTO {table} ({', '.join(cols)}) VALUES ({placeholders})", rows)
 
 
 CONNECT_TIMEOUT_SECONDS = 20.0
@@ -392,7 +412,12 @@ def import_report(
                 f"A report for {meta.period_start} to {meta.period_end} is already "
                 f"imported (id={existing_id}). Pass --replace to overwrite it."
             )
-        conn.execute("DELETE FROM reports WHERE id = ?", (existing_id,))
+        # delete_report, not a raw DELETE: it also clears the watched_files
+        # fingerprint(s) pointing at the old report. A raw DELETE left them
+        # behind with report_id set to NULL (ON DELETE SET NULL) but status
+        # still "imported" — a file that no longer backs any report, yet is
+        # skipped as unchanged on every rescan.
+        delete_report(conn, existing_id)
         replaced = True
 
     overlapping_ids = find_overlapping_reports(conn, meta)
@@ -434,7 +459,7 @@ def import_report(
         "closing_stock",
         "value",
     ]
-    rows[cols].to_sql("stock_entries", conn, if_exists="append", index=False)
+    _insert_frame(conn, "stock_entries", rows[cols])
 
     return ImportResult(
         report_id, meta.period_start, meta.period_end, len(df), replaced, overlapping_ids
@@ -721,7 +746,7 @@ ITEM_CATALOG_COLUMNS = [
 
 def _replace_item_catalog_table(conn: sqlite3.Connection, df: pd.DataFrame) -> int:
     conn.execute("DELETE FROM item_catalog")
-    df[ITEM_CATALOG_COLUMNS].to_sql("item_catalog", conn, if_exists="append", index=False)
+    _insert_frame(conn, "item_catalog", df[ITEM_CATALOG_COLUMNS])
     return len(df)
 
 
