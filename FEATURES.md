@@ -94,6 +94,25 @@ Rules that keep this safe:
 | Faster: status history runs only the classification (3.7 s → 2.5 s) | 2026-12-01 | `48e1deb` | `merged/status-history-classify` | No |
 | Faster: Dashboard 4.5 MB → 1.9 MB; segment rows on demand and paged | 2026-12-01 | `d0c899d` | `merged/dashboard-payload` | No |
 | Faster: data loading and name grouping (cold dashboard 2.0 s → 1.4 s) | 2026-12-01 | `2198cfb` | `merged/faster-loads` | No |
+| Fix: uploads survive every way Windows refuses the save (WinError 5); diagnosis shown on screen | 2026-12-01 | `81dd9e0` | `merged/upload-replace` | No |
+
+### Upload save fallbacks — `fix/upload-replace` (`81dd9e0`)
+
+The pharmacy couldn't upload any stock statement. Every try, even after a
+restart, failed with "[WinError 5] Access is denied" when moving the staged
+`.upload-*.xls` into `uploads\2627\`, while the item list saved fine.
+`save_staged_file` (web_helpers.py) now tries, in order: skip the move if
+the destination already has the same bytes; clear Read-only on the
+destination; the rename (with the usual retries); and, if nothing is at the
+destination yet, copy the file instead. If all of those fail, the month is
+imported anyway, with a warning on the upload's line that the file wasn't
+kept. That warning, and any remaining error, shows what was checked
+(`destination exists / read-only, folder writable, upload readable`), and
+`logs/error.log` records the details, including which fallback a successful
+save needed. So the next screenshot from the pharmacy identifies the cause.
+A different file at the destination that can't be replaced is still an
+error and is never copied over. Tests: `tests/test_upload_save_fallbacks.py`
+(each Windows refusal emulated). Reverts on its own.
 
 ### Code audit, 2026-12-01: 10 fixes, 5 speed-ups
 
