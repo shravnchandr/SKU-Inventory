@@ -21,10 +21,13 @@ def register(app: Flask, data: DataCache) -> None:
 
     # ---------- renamed items (identity.py) ----------
 
-    def _latest_brand_by_sku(entries: pd.DataFrame) -> dict[str, str]:
-        """Each item's brand as of the most recent report it's in — not just
-        the latest report, which a merged-then-discontinued item isn't in."""
-        latest = entries.sort_values(["period_end", "period_start"]).drop_duplicates(
+    def _latest_brand_by_sku(entries: pd.DataFrame, names) -> dict[str, str]:
+        """Each of `names`' brand as of the most recent report it's in — not
+        just the latest report, which a merged-then-discontinued item isn't
+        in. Only those names' rows are sorted (a few hundred merged items),
+        not every row ever imported."""
+        rows = entries[entries["sku"].isin(set(names))]
+        latest = rows.sort_values(["period_end", "period_start"]).drop_duplicates(
             "sku", keep="last"
         )
         return latest.set_index("sku")["brand"].to_dict()
@@ -39,7 +42,7 @@ def register(app: Flask, data: DataCache) -> None:
         if summary is None or resolution is None:
             return jsonify(merged=[], pending=[], decided=[])
         current_brand = summary.enriched.set_index("sku")["brand"].to_dict()
-        brand_of = _latest_brand_by_sku(all_entries)
+        brand_of = _latest_brand_by_sku(all_entries, (m["display_name"] for m in resolution.merges))
         merged = [
             {
                 **m,
@@ -101,7 +104,9 @@ def register(app: Flask, data: DataCache) -> None:
         resolution = current_identity()
         rows = []
         if resolution is not None and summary is not None:
-            brand_of = _latest_brand_by_sku(all_entries)
+            brand_of = _latest_brand_by_sku(
+                all_entries, (m["display_name"] for m in resolution.merges)
+            )
             rows += [
                 {
                     "status": "Merged",

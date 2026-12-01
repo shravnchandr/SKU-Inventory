@@ -137,7 +137,9 @@ def value_segment_columns(trailing_days: int) -> list[tuple[str, str]]:
     ]
 
 
-def value_segment_rows(summary: InventorySummary, tier: str, movement: str) -> pd.DataFrame:
+def value_segment_rows(
+    summary: InventorySummary, tier: str, movement: str, extra: pd.DataFrame | None = None
+) -> pd.DataFrame:
     """One segment's SKUs, highest value first, with the extra columns from
     ``value_segment_columns`` joined in from ``summary.enriched`` (keyed on
     sku — same key value_segment_skus was built on). Days of cover is None,
@@ -152,7 +154,10 @@ def value_segment_rows(summary: InventorySummary, tier: str, movement: str) -> p
     keys = [k for k, _ in value_segment_columns(summary.meta.trailing_days)]
     segs = summary.value_segment_skus
     rows = segs[(segs["tier"] == tier) & (segs["movement"] == movement)][["sku"]]
-    extra = summary.enriched[keys].drop_duplicates("sku")
+    # `extra`: the deduplicated enriched columns, if the caller already
+    # built them (value_segments_workbook does, once for all nine sheets).
+    if extra is None:
+        extra = summary.enriched[keys].drop_duplicates("sku")
     rows = rows.merge(extra, on="sku", how="left")[keys]
     rows = rows.sort_values("value", ascending=False).reset_index(drop=True)
     rows["value"] = rows["value"].round(2)
@@ -222,8 +227,10 @@ def value_segments_workbook(summary: InventorySummary, a_pct: float, b_pct: floa
         for i, note in enumerate(notes, start=1):
             ws.cell(row=i, column=1, value=note)
 
+        keys = [k for k, _ in value_segment_columns(summary.meta.trailing_days)]
+        extra = summary.enriched[keys].drop_duplicates("sku")
         for tier, movement in SEGMENT_ORDER:
-            rows = value_segment_rows(summary, tier, movement).rename(columns=labels)
+            rows = value_segment_rows(summary, tier, movement, extra).rename(columns=labels)
             rows.to_excel(writer, sheet_name=value_segment_sheet_name(tier, movement), index=False)
 
         for ws in writer.sheets.values():

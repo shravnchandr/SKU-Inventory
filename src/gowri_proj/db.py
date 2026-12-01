@@ -484,10 +484,34 @@ def list_reports(conn: sqlite3.Connection) -> pd.DataFrame:
     )
 
 
-_ENTRIES_SELECT = (
-    "SELECT e.*, r.period_start, r.period_end, r.period_days, r.company, r.location "
-    "FROM stock_entries e JOIN reports r ON r.id = e.report_id"
-)
+def _with_report_columns(conn: sqlite3.Connection, entries: pd.DataFrame) -> pd.DataFrame:
+    """Add each row's report period/company/location, looked up from the
+    (small) reports table. Not a SQL JOIN: that repeated the same handful of
+    date and name strings on every one of 255k rows, then parsed 510k date
+    strings back into dates — ~40% of the load time. Here each report's
+    dates are parsed once. Rows whose report is gone (can't happen under the
+    foreign key) are dropped, as the inner join did."""
+    reports = pd.read_sql(
+        "SELECT id, period_start, period_end, period_days FROM reports",
+        conn,
+        parse_dates=["period_start", "period_end"],
+    ).set_index("id")
+    entries = entries[entries["report_id"].isin(reports.index)].reset_index(drop=True)
+    report_ids = entries["report_id"].to_numpy()
+    per_row = reports.reindex(report_ids)
+    for col in ("period_start", "period_end", "period_days"):
+        entries[col] = per_row[col].to_numpy()
+    # The text columns from plain Python values (None for a blank), so
+    # pandas infers their type exactly as read_sql did for the join —
+    # a column that's blank on every row stays None, not NaN.
+    text = {
+        rid: (company, location)
+        for rid, company, location in conn.execute("SELECT id, company, location FROM reports")
+    }
+    ids = report_ids.tolist()
+    entries["company"] = pd.Series([text[i][0] for i in ids], dtype=None)
+    entries["location"] = pd.Series([text[i][1] for i in ids], dtype=None)
+    return entries
 
 
 def load_all_entries(conn: sqlite3.Connection) -> pd.DataFrame:
@@ -506,7 +530,7 @@ def load_all_entries(conn: sqlite3.Connection) -> pd.DataFrame:
     load_entries_for_reports) over calling this on every cache miss, falling
     back to a full call here only when something was actually removed.
     """
-    return pd.read_sql(_ENTRIES_SELECT, conn, parse_dates=["period_start", "period_end"])
+    return _with_report_columns(conn, pd.read_sql("SELECT * FROM stock_entries", conn))
 
 
 def get_report_ids(conn: sqlite3.Connection) -> set[int]:
@@ -523,15 +547,13 @@ def load_entries_for_reports(conn: sqlite3.Connection, report_ids) -> pd.DataFra
     new since it was built, instead of re-fetching all of history.
     """
     ids = list(report_ids)
-    if not ids:
-        return pd.read_sql(f"{_ENTRIES_SELECT} WHERE 0", conn, parse_dates=["period_start", "period_end"])
     placeholders = ",".join("?" * len(ids))
-    return pd.read_sql(
-        f"{_ENTRIES_SELECT} WHERE e.report_id IN ({placeholders})",
+    entries = pd.read_sql(
+        f"SELECT * FROM stock_entries WHERE report_id IN ({placeholders or 'NULL'})",
         conn,
         params=ids,
-        parse_dates=["period_start", "period_end"],
     )
+    return _with_report_columns(conn, entries)
 
 
 def has_data(conn: sqlite3.Connection) -> bool:
