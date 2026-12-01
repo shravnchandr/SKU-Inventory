@@ -95,6 +95,38 @@ Rules that keep this safe:
 | Faster: Dashboard 4.5 MB → 1.9 MB; segment rows on demand and paged | 2026-12-01 | `d0c899d` | `merged/dashboard-payload` | No |
 | Faster: data loading and name grouping (cold dashboard 2.0 s → 1.4 s) | 2026-12-01 | `2198cfb` | `merged/faster-loads` | No |
 | Fix: uploads survive every way Windows refuses the save (WinError 5); diagnosis shown on screen | 2026-12-01 | `81dd9e0` | `merged/upload-replace` | No |
+| Fix: upload fallbacks follow-ups (upload-time fingerprint, copy-and-swap, warning row) | 2026-12-01 | `86f4ee6` | `merged/upload-replace-followups` | No |
+| Design: WCAG AA contrast on every page in both themes; link-buttons, header cursor, chart ticks, download icon | 2026-12-01 | `eee99d6` | `merged/contrast-visual` | No |
+| Design: one date format, one table style, one table-button style; copy matches the rules | 2026-12-01 | `e0dc871` | `merged/ui-consistency` | No |
+| Design: keyboard and accessibility (dialog stack, search arrows, focus rings), two-line status rows, phone layout | 2026-12-01 | `97733f5` | `merged/keyboard-a11y` | No |
+
+### Design audit, 2026-12-01: sections 1–3
+
+The audit's bugs and inconsistencies were checked against the code first.
+Every contrast ratio was confirmed, plus three it missed: the Overstock
+badge, and the primary button's hover in light mode and its resting state
+in dark mode. Each branch was checked in headless Chrome on real data,
+with before/after screenshots and the browser checks
+(scratchpad `uitest.py`, `contrast.py`, `uia11y.py`).
+
+- **Contrast** `eee99d6`: measured text below 4.5:1 went from 433 elements
+  to 0 across all five pages in both themes. The status colours stay
+  fills; text uses `--status-*-text` and `--on-status-*`.
+  `tests/test_colour_contrast.py` checks every pairing from the tokens.
+- **Consistency** `e0dc871`: all on-screen and server-message dates read
+  "1 Oct 2026"; one `data-table` style (`.table-text` for text lists);
+  `.btn-sm` for table actions; corrected dead-stock copy; redundant header
+  links removed (Reports keeps "View dashboard").
+- **Keyboard and accessibility** `97733f5`: Escape closes only the top
+  popup; Tab is trapped in dialogs, and focus returns to what opened them;
+  arrow keys work in search; focus rings everywhere; blurbs sit under the
+  status names; phone layout fixes.
+
+**Revert order** (each was tested against the final `main`):
+`97733f5` and `86f4ee6` each revert on their own. To revert `e0dc871`,
+revert `97733f5` first. To revert `eee99d6`, revert `97733f5`, then
+`e0dc871`. The upload fix `81dd9e0` is under all of them: revert
+`97733f5`, `e0dc871`, `eee99d6` and `86f4ee6` first, in that order.
 
 ### Upload save fallbacks — `fix/upload-replace` (`81dd9e0`)
 
@@ -112,7 +144,7 @@ kept. That warning, and any remaining error, shows what was checked
 save needed. So the next screenshot from the pharmacy identifies the cause.
 A different file at the destination that can't be replaced is still an
 error and is never copied over. Tests: `tests/test_upload_save_fallbacks.py`
-(each Windows refusal emulated). Reverts on its own.
+(each Windows refusal emulated). To revert, see the design-audit revert order above.
 
 ### Code audit, 2026-12-01: 10 fixes, 5 speed-ups
 
