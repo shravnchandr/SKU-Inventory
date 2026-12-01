@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 
+import pandas as pd
 from flask import Flask, jsonify, request
 
 from ..analysis import (
@@ -79,7 +80,17 @@ def register(app: Flask, data: DataCache) -> None:
         # Prefer the current snapshot's brand label over the query param —
         # it's the freshest known label for this sku, and the query param
         # may be stale (see the comment on current_rows above).
-        display_brand = current_rows.iloc[0]["brand"] if not current_rows.empty else brand
+        # An item no longer stocked (no current row): the brand from the
+        # last report it was in, so the popup still names it even when the
+        # caller had none to pass (e.g. Review's "Your decisions" rows).
+        if not current_rows.empty:
+            display_brand = current_rows.iloc[0]["brand"]
+        else:
+            last = all_entries[all_entries["sku"] == sku].sort_values(
+                ["period_end", "period_start"]
+            )
+            last_brand = last.iloc[-1]["brand"] if not last.empty else None
+            display_brand = last_brand if pd.notna(last_brand) and last_brand else brand
         value_segment = _value_segment_for(summary, sku)
         return jsonify(
             _sanitize(
