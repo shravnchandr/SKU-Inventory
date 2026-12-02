@@ -679,6 +679,7 @@ initCollapsibles();
     });
   }
   document.addEventListener('click', e => {
+    if (window.hasUnsavedWork && window.hasUnsavedWork()) return;  // the "Leave site?" prompt comes first
     const a = e.target.closest('a[href]');
     if (!a || e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     if (a.target === '_blank' || a.hasAttribute('download')) return;
@@ -686,7 +687,17 @@ initCollapsibles();
     if (!href || href.startsWith('#') || href.startsWith('javascript:')) return;
     start();
   });
-  window.addEventListener('beforeunload', start);
+  // A page with work still being saved sets window.hasUnsavedWork (the
+  // Review page does): leaving then asks first, and the bar waits, since
+  // choosing "Stay" would otherwise leave it frozen part-way across.
+  window.addEventListener('beforeunload', e => {
+    if (window.hasUnsavedWork && window.hasUnsavedWork()) {
+      e.preventDefault();
+      e.returnValue = '';
+      return;
+    }
+    start();
+  });
 })();
 
 // ---------- toast ----------

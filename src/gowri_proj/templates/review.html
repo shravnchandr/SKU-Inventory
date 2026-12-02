@@ -70,6 +70,7 @@ const RENAMES_PAGE = 50;
 const renames = {
   tab: null, data: null, shown: RENAMES_PAGE, filter: '', cursor: 0, page: [],
   local: new Map(), confirmed: new Map(), queue: [], inFlight: null,  // see "saving decisions"
+  loadSeq: 0,  // only the latest list fetch is shown
 };
 const REASON_LABELS = {
   'same item code': 'Same item code in your item list',
@@ -106,13 +107,20 @@ document.getElementById('renames-body')?.addEventListener('click', e => {
 async function loadRenames() {
   const card = document.getElementById('card-renames');
   if (!card) return;
+  // Two quick tab clicks fetch twice; an older reply landing last would
+  // show the wrong tab's list and wipe decisions made on the newer one.
+  const seq = ++renames.loadSeq;
+  let data;
   try {
-    renames.data = await api('/api/sku-merges');
+    data = await api('/api/sku-merges');
   } catch (e) {
+    if (seq !== renames.loadSeq) return;
     card.style.display = '';
     document.getElementById('renames-body').innerHTML = `<div class="renames-empty">Couldn't load renamed items — ${escapeHtml(e.message)}</div>`;
     return;
   }
+  if (seq !== renames.loadSeq) return;
+  renames.data = data;
   renames.local.clear();
   renames.confirmed.clear();
   const d = renames.data;
@@ -153,9 +161,11 @@ function renderRenameTabs() {
     body.innerHTML = '<div class="renames-empty">Loading…</div>';
     // The lists are refetched on a tab switch, so decisions still being
     // saved have to land first, or the new tab would show them undone.
+    const seq = ++renames.loadSeq;
     if (renamesBusy()) {
       body.innerHTML = '<div class="renames-empty">Saving your decisions…</div>';
       await renamesIdle();
+      if (seq !== renames.loadSeq) return;  // another tab was clicked meanwhile
     }
     loadRenames();
   }));
@@ -351,12 +361,9 @@ async function drainRenames() {
   waiters.forEach(res => res());
 }
 
-// Leaving with decisions still unsaved would lose them.
-window.addEventListener('beforeunload', e => {
-  if (!renamesBusy()) return;
-  e.preventDefault();
-  e.returnValue = '';
-});
+// Leaving with decisions still unsaved would lose them, so base.html asks
+// first.
+window.hasUnsavedWork = renamesBusy;
 
 // ---------- keyboard shortcuts ----------
 // Working through a long list is mostly "look, decide, next" — so the
