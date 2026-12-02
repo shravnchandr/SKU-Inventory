@@ -107,6 +107,24 @@ Rules that keep this safe:
 | Standalone dashboard: header cursor and short chart ticks match the web app | 2026-12-01 | `9836021` | `merged/standalone-parity` | No |
 | Fix: SKU popup titled with the resolved item; brand for unstocked items; standalone aging note | 2026-12-01 | `c840121` | `merged/sku-popup-followups` | No |
 | Fix: Review keyboard decisions never dropped; saves queue in the background | 2026-12-02 | `8643cd3` | `merged/review-keyboard-queue` | No |
+| Fix: Review ignores a stale tab reply; nav bar waits for the leave prompt | 2026-12-02 | `448a91c` | `merged/review-queue-polish` | No |
+
+### Review queue polish — `fix/review-queue-polish`
+
+Recall: `git revert -m 1 448a91c` (revert this before `8643cd3` if
+recalling both: it builds on it)
+
+- Two quick tab clicks fetched the lists twice. If the older reply landed
+  last, it cleared decisions just made from the screen (the saves still
+  went through). Only the latest fetch is shown now.
+- Leaving the Review page while saves were still running started the top
+  progress bar before the "Leave site?" prompt, and choosing Stay left it
+  frozen. A page now reports unsaved work through `window.hasUnsavedWork`,
+  and `base.html` asks first. The bar starts only when the page really
+  unloads.
+- Touches `templates/review.html`, `templates/base.html`. Checked in a
+  headless browser; the leave-prompt and stale-reply checks fail on the
+  previous `main`.
 
 ### Review keyboard queue — `fix/review-keyboard-queue`
 
