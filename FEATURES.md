@@ -106,6 +106,29 @@ Rules that keep this safe:
 | SKU popup: free/other/returned movements, mark where a period doesn't add up | 2026-12-01 | `944e6ba` | `merged/sku-detail-movements` | No |
 | Standalone dashboard: header cursor and short chart ticks match the web app | 2026-12-01 | `9836021` | `merged/standalone-parity` | No |
 | Fix: SKU popup titled with the resolved item; brand for unstocked items; standalone aging note | 2026-12-01 | `c840121` | `merged/sku-popup-followups` | No |
+| Fix: Review keyboard decisions never dropped; saves queue in the background | 2026-12-02 | `8643cd3` | `merged/review-keyboard-queue` | No |
+
+### Review keyboard queue — `fix/review-keyboard-queue`
+
+Recall: `git revert -m 1 8643cd3`
+
+- Pharmacy feedback: deciding 10 renames by keyboard saved only 2. Each
+  decision waited for the server before the highlight moved on, and keys
+  pressed during the wait were ignored. With a 1 s server, 10 presses of M
+  saved 3; now all 10 are saved.
+- A decision shows at once with "Saving…" and the highlight moves straight
+  on. Saves go out one at a time, in order, so M then U on a row stays
+  undone. A failed save puts the row back, drops later decisions on that
+  row, and names the item in the error.
+- Switching tabs waits for unsaved decisions; leaving the page with some
+  still unsaved asks first. Holding a key and double-clicking a button no
+  longer decide twice.
+- The Review page sets the nav badge from its own list and no longer calls
+  `/api/review-count` (it regroups every name and held up saves). Other
+  pages are unchanged. `DataCache._lock` is unchanged.
+- Touches `templates/review.html`, `templates/base.html`. Checked in a
+  headless browser (1 s server delay, failures injected); no unit tests,
+  since the change is all page script.
 
 ### Design audit, 2026-12-01: section 4 features
 
