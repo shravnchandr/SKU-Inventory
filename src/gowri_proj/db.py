@@ -169,6 +169,25 @@ CREATE TABLE IF NOT EXISTS sku_merge_decisions (
     decided_at TEXT NOT NULL DEFAULT (datetime('now')),
     UNIQUE (old_name, new_name)
 );
+
+-- The pharmacy staff's own notes on an item, filled in on a downloaded
+-- Dead stock list and uploaded back (see item_notes.py): its expiry date,
+-- the supplier it goes back to, and its category. One row per item name as
+-- written in the uploaded sheet, matched to an item through the name
+-- grouping when it's read, so a later rename doesn't lose the note. Rows
+-- with every note blank aren't stored: an item with no note is what the
+-- download marks "Newly added". upload_seq orders uploads (later wins).
+-- Nothing else reads this table, so code from before it existed simply
+-- ignores it.
+CREATE TABLE IF NOT EXISTS item_notes (
+    sku TEXT PRIMARY KEY,
+    expiry TEXT,
+    supplier TEXT,
+    category TEXT,
+    upload_seq INTEGER NOT NULL,
+    source_file TEXT,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 """
 
 
@@ -852,6 +871,47 @@ def clear_merge_decision(conn: sqlite3.Connection, old_name: str, new_name: str)
         (old_name, new_name, new_name, old_name),
     )
     return cur.rowcount > 0
+
+
+NOTE_FIELDS = ("expiry", "supplier", "category")
+
+
+def save_item_notes(conn: sqlite3.Connection, rows: list[dict], source_file: str) -> None:
+    """Store one uploaded notes file's rows ({"sku", "expiry", "supplier",
+    "category"}, blanks as None). A blank cell never erases a note already
+    stored: a later sheet that happens to leave a column empty (or drops
+    it) keeps what earlier months recorded, and a row with nothing noted
+    isn't stored at all."""
+    rows = [r for r in rows if any(r.get(k) for k in NOTE_FIELDS)]
+    if not rows:
+        return
+    seq = conn.execute("SELECT COALESCE(MAX(upload_seq), 0) + 1 FROM item_notes").fetchone()[0]
+    conn.executemany(
+        """
+        INSERT INTO item_notes (sku, expiry, supplier, category, upload_seq, source_file)
+        VALUES (:sku, :expiry, :supplier, :category, :seq, :source_file)
+        ON CONFLICT (sku) DO UPDATE SET
+            expiry = COALESCE(excluded.expiry, item_notes.expiry),
+            supplier = COALESCE(excluded.supplier, item_notes.supplier),
+            category = COALESCE(excluded.category, item_notes.category),
+            upload_seq = excluded.upload_seq,
+            source_file = excluded.source_file,
+            updated_at = datetime('now')
+        """,
+        [
+            {**{k: r.get(k) for k in ("sku", *NOTE_FIELDS)}, "seq": seq, "source_file": source_file}
+            for r in rows
+        ],
+    )
+
+
+def get_item_notes(conn: sqlite3.Connection) -> pd.DataFrame:
+    """Every stored note row, oldest upload first."""
+    return pd.read_sql(
+        "SELECT sku, expiry, supplier, category, upload_seq FROM item_notes "
+        "ORDER BY upload_seq, rowid",
+        conn,
+    )
 
 
 def identity_fingerprint(conn: sqlite3.Connection) -> tuple:
