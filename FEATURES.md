@@ -108,6 +108,38 @@ Rules that keep this safe:
 | Fix: SKU popup titled with the resolved item; brand for unstocked items; standalone aging note | 2026-12-01 | `c840121` | `merged/sku-popup-followups` | No |
 | Fix: Review keyboard decisions never dropped; saves queue in the background | 2026-12-02 | `8643cd3` | `merged/review-keyboard-queue` | No |
 | Fix: Review ignores a stale tab reply; nav bar waits for the leave prompt | 2026-12-02 | `448a91c` | `merged/review-queue-polish` | No |
+| Dead stock: Excel with the staff's notes (expiry, supplier, category); upload them back | 2026-12-02 | `316dca9` | `merged/dead-stock-notes` | New table (see below) |
+
+### Dead stock notes — `feature/dead-stock-notes`
+
+Recall: `git revert -m 1 316dca9`
+
+- The pharmacy fills in EXPIRY (an item near expiry has to wait until it
+  expires to go back as expired), SUPPLIER (who it goes back to) and
+  Category (cosmetic, medicine…) on each month's Dead stock list. They
+  had been giving an AI last month's file plus the new one to carry the
+  notes across.
+- Dashboard → Dead stock tab:
+  - **↓ Excel with notes** is the whole list (same columns as Export CSV)
+    with every recorded note filled in, plus a "List status" column.
+    Items with nothing noted yet are "Newly added" and highlighted.
+  - **↑ Upload notes** takes the filled-in file back. It reads any sheet
+    with a SKU column and at least one of EXPIRY / SUPPLIER / Category
+    (or August's "EXP, COS, MEDI"), so the August and September files
+    load as they are.
+- "Newly added" means nothing noted, not "missing from last month's
+  file". The September file also had an Overstock sheet nobody filled in;
+  counting those rows as done hid 681 items that still needed notes.
+- Notes are stored under the name as written and matched to items through
+  the name grouping, so renamed items keep them (70 rows on the live data
+  that an exact-name match would lose). A later upload wins field by
+  field; a blank cell never erases a note.
+- Endpoints: `GET /api/dead-stock/notes.xlsx`, `POST /api/dead-stock/notes`.
+- Touches `item_notes.py` (new), `routes/notes.py` (new), `db.py`,
+  `templates/dashboard.html`; tests in `tests/test_dead_stock_notes.py`.
+- **DB change:** new table `item_notes`, nothing else reads it. Reverting
+  leaves the table and its notes in place, unused; the previous code
+  runs fine against it (checked). Re-landing picks the notes up again.
 
 ### Review queue polish — `fix/review-queue-polish`
 
