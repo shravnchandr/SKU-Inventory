@@ -632,7 +632,9 @@ function refreshReviewBadge() {
   if (!document.getElementById('nav-review-badge')) return;
   api({{ url_for('api_review_count') | tojson }}).then(d => setReviewBadge(d && d.pending)).catch(() => {});
 }
-setTimeout(refreshReviewBadge, 300);
+{# The Review page sets the badge from its own list instead: the count
+   regroups every name, and decisions saved meanwhile wait behind it. #}
+{% if active_page != 'review' %}setTimeout(refreshReviewBadge, 300);{% endif %}
 
 // ---------- collapsible card persistence ----------
 // Native <details>/<summary> already does the actual show/hide with zero JS —
