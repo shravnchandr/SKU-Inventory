@@ -56,6 +56,10 @@ update, start it again to see the changes.
    attention; otherwise each line says what's wrong.
 4. **Work through Review** (the top-bar tab shows how many are waiting) —
    confirm or reject possible renamed items, as many at a time as you like.
+5. **Dead stock notes** — Dashboard, Dead stock list, **↓ Excel with
+   notes**. Filter *Needs notes* on "Yes" and fill in EXPIRY, SUPPLIER and
+   Category for those rows, then **↑ Upload notes** with the saved file.
+   Next month's download comes with all of it filled in.
 
 The first file can span several months (e.g. an initial Apr–Jul export) as
 a starting point; after that, one month at a time, in any order — earlier
@@ -76,6 +80,20 @@ months can be backfilled later.
   status's **History** button shows how its count and value moved month by
   month. The Dead Stock list also breaks down by how long it's been dead
   (90–179 days, 180–364 days, 1–2 years, 2+ years).
+- **Dead stock notes** — the Dead stock list's **↓ Excel with notes** is
+  the whole list plus:
+  - **Dead since**: the month it became dead stock. "by Jun 2025" means
+    nothing has moved since the history starts, so the real month is
+    earlier.
+  - **EXPIRY, SUPPLIER, Category**: everything your staff have noted in
+    earlier months.
+  - **Needs notes**: "Yes" (and yellow) where nothing is noted yet.
+
+  **↑ Upload notes** takes the filled-in file back. Any sheet with a SKU
+  column and an EXPIRY, SUPPLIER or Category column is read, so the
+  August and September files work as they are. A later upload replaces a
+  note; a blank cell never erases one (type over it, or write "NIL").
+  Notes follow an item through a rename.
 - **Value segments** — every SKU on the shelf sorted by how much money is
   in it (tier A: the top 70% of stock value, B: the next 20%, C: the long
   tail) crossed with how it's moving (Fast / Slow / Non-moving) — nine
@@ -276,6 +294,7 @@ src/gowri_proj/
     review.py             renamed-items review: list, decide, undo, export
     imports.py            uploads, rescan, remove, import health and its exports
     exports.py            Excel/CSV downloads of action lists and value segments
+    notes.py              Dead stock list with the staff's notes: download, upload
   templates/            Jinja pages; base.html holds shared JS (search, detail panels,
                         charts, date formatting) used on every page
   parser.py             reads the stock statement and item list exports
@@ -286,6 +305,7 @@ src/gowri_proj/
   dashboard.py          the Dashboard's data payload (shared with the CLI export)
   dashboard_template.html  standalone HTML dashboard for the CLI (no server; kept separately)
   excel_export.py       Excel workbooks
+  item_notes.py         the staff's dead-stock notes: reading uploads, the notes workbook
   update_check.py       "update available" check against the git remote
 tests/                  pytest suite
 ```

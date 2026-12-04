@@ -15,9 +15,10 @@ not "not on an earlier list": the September file
 also carried an Overstock sheet nobody had filled in, and counting its rows
 as already gone through hid 681 items that still needed notes. Uploading the filled-in file back stores its notes (db.item_notes).
 
-Notes are stored under the name as written in the sheet and matched to an
-item through the name grouping when the list is built, so an item renamed
-or retagged "(NON)" between months keeps its notes.
+Each upload stores an item's notes under the name it goes by now, folding
+in any earlier names (db.save_item_notes), and the list matches them to
+items through the name grouping, so an item renamed or retagged "(NON)"
+between months keeps its notes.
 """
 
 from __future__ import annotations

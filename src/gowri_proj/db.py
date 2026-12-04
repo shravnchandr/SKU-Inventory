@@ -172,9 +172,10 @@ CREATE TABLE IF NOT EXISTS sku_merge_decisions (
 
 -- The pharmacy staff's own notes on an item, filled in on a downloaded
 -- Dead stock list and uploaded back (see item_notes.py): its expiry date,
--- the supplier it goes back to, and its category. One row per item name as
--- written in the uploaded sheet, matched to an item through the name
--- grouping when it's read, so a later rename doesn't lose the note. Rows
+-- the supplier it goes back to, and its category. One row per item, under
+-- the name it went by when its notes were last uploaded (save_item_notes
+-- folds its other names in), and matched to the item through the name
+-- grouping when read, so a later rename doesn't lose the note. Rows
 -- with every note blank aren't stored: an item with no note is what the
 -- download marks "Needs notes". upload_seq orders uploads (later wins).
 -- Nothing else reads this table, so code from before it existed simply
