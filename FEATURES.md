@@ -109,6 +109,29 @@ Rules that keep this safe:
 | Fix: Review keyboard decisions never dropped; saves queue in the background | 2026-12-02 | `8643cd3` | `merged/review-keyboard-queue` | No |
 | Fix: Review ignores a stale tab reply; nav bar waits for the leave prompt | 2026-12-02 | `448a91c` | `merged/review-queue-polish` | No |
 | Dead stock: Excel with the staff's notes (expiry, supplier, category); upload them back | 2026-12-02 | `316dca9` | `merged/dead-stock-notes` | New table (see below) |
+| Dead stock notes: "Dead since" month, "Needs notes" column; review fixes | 2026-12-03 | `0da5e91` | `merged/dead-since-needs-notes` | No schema change |
+
+### Dead since / Needs notes — `feature/dead-since-needs-notes`
+
+Recall: `git revert -m 1 0da5e91` (revert this before `316dca9` if
+recalling both: it builds on it)
+
+- New "Dead since" column on Excel with notes: the month the item became
+  dead stock, i.e. its last sale or stock arrival plus the dead-stock
+  threshold (same reckoning as Days dead, so it moves if Settings
+  changes). Items with nothing since the history starts read
+  "by <month>" (46 on the live data), since only a bound is known. The
+  cell is still a date either way, so it sorts and filters.
+- "Needs notes: Yes" replaces "List status: Newly added / Carried over".
+  "Newly added" suggested only items new this month, but most of the
+  rows needing notes had been dead for months.
+- Review fixes:
+  - An upload folds an item's stored names into one row under its
+    current name, so an old name mentioned again can't bring back older
+    notes.
+  - The "not in any report" count covers only rows that were stored.
+  - Removed an unreachable CSV branch.
+- No schema change: the folding works on the existing `item_notes` rows.
 
 ### Dead stock notes — `feature/dead-stock-notes`
 
@@ -122,7 +145,8 @@ Recall: `git revert -m 1 316dca9`
 - Dashboard → Dead stock tab:
   - **↓ Excel with notes** is the whole list (same columns as Export CSV)
     with every recorded note filled in, plus a "List status" column.
-    Items with nothing noted yet are "Newly added" and highlighted.
+    Items with nothing noted yet are "Newly added" and highlighted
+    (now a "Needs notes" column, see above).
   - **↑ Upload notes** takes the filled-in file back. It reads any sheet
     with a SKU column and at least one of EXPIRY / SUPPLIER / Category
     (or August's "EXP, COS, MEDI"), so the August and September files
