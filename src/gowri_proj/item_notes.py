@@ -9,11 +9,13 @@ month. Without this, last month's notes had to be copied across by hand
 (or by pasting both files into an AI).
 
 So: the downloaded list comes with every note recorded so far filled in,
-marks the items with nothing noted yet "Needs notes", for filtering on in
-Excel, and gives the month each item became dead stock. "Nothing noted",
-not "not on an earlier list": the September file
-also carried an Overstock sheet nobody had filled in, and counting its rows
-as already gone through hid 681 items that still needed notes. Uploading the filled-in file back stores its notes (db.item_notes).
+gives the month each item became dead stock, and marks the items with
+nothing noted yet "Needs notes", for filtering on in Excel. Uploading the
+filled-in file back stores its notes (db.item_notes).
+
+"Nothing noted", not "not on an earlier list": the September file also
+carried an Overstock sheet nobody had filled in, and counting its rows as
+already gone through hid 681 items that still needed notes.
 
 Each upload stores an item's notes under the name it goes by now, folding
 in any earlier names (db.save_item_notes), and the list matches them to
