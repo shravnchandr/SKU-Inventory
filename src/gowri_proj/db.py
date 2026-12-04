@@ -176,7 +176,7 @@ CREATE TABLE IF NOT EXISTS sku_merge_decisions (
 -- written in the uploaded sheet, matched to an item through the name
 -- grouping when it's read, so a later rename doesn't lose the note. Rows
 -- with every note blank aren't stored: an item with no note is what the
--- download marks "Newly added". upload_seq orders uploads (later wins).
+-- download marks "Needs notes". upload_seq orders uploads (later wins).
 -- Nothing else reads this table, so code from before it existed simply
 -- ignores it.
 CREATE TABLE IF NOT EXISTS item_notes (
@@ -876,33 +876,58 @@ def clear_merge_decision(conn: sqlite3.Connection, old_name: str, new_name: str)
 NOTE_FIELDS = ("expiry", "supplier", "category")
 
 
-def save_item_notes(conn: sqlite3.Connection, rows: list[dict], source_file: str) -> None:
+def save_item_notes(
+    conn: sqlite3.Connection,
+    rows: list[dict],
+    source_file: str,
+    display_name: dict[str, str] | None = None,
+) -> None:
     """Store one uploaded notes file's rows ({"sku", "expiry", "supplier",
     "category"}, blanks as None). A blank cell never erases a note already
     stored: a later sheet that happens to leave a column empty (or drops
     it) keeps what earlier months recorded, and a row with nothing noted
-    isn't stored at all."""
+    isn't stored at all.
+
+    ``display_name`` (the name grouping) folds every stored name of an item
+    into one row under the name it goes by now. Otherwise an old name noted
+    in August and mentioned again later with one field filled would carry
+    its August values for the other fields into a newer upload, outranking
+    what had since been noted under the new name.
+    """
     rows = [r for r in rows if any(r.get(k) for k in NOTE_FIELDS)]
     if not rows:
         return
+    names = display_name or {}
+
+    def item(sku: str) -> str:
+        return names.get(sku, sku)
+
+    current: dict[str, dict] = {}  # item -> its notes so far, newest field winning
+    stored_as: dict[str, list[str]] = {}  # item -> the names its rows are stored under
+    for rec in get_item_notes(conn).to_dict(orient="records"):
+        key = item(rec["sku"])
+        notes = current.setdefault(key, dict.fromkeys(NOTE_FIELDS))
+        for f in NOTE_FIELDS:
+            if rec[f] is not None and rec[f] == rec[f]:  # not NULL/NaN
+                notes[f] = rec[f]
+        stored_as.setdefault(key, []).append(rec["sku"])
+
     seq = conn.execute("SELECT COALESCE(MAX(upload_seq), 0) + 1 FROM item_notes").fetchone()[0]
-    conn.executemany(
-        """
-        INSERT INTO item_notes (sku, expiry, supplier, category, upload_seq, source_file)
-        VALUES (:sku, :expiry, :supplier, :category, :seq, :source_file)
-        ON CONFLICT (sku) DO UPDATE SET
-            expiry = COALESCE(excluded.expiry, item_notes.expiry),
-            supplier = COALESCE(excluded.supplier, item_notes.supplier),
-            category = COALESCE(excluded.category, item_notes.category),
-            upload_seq = excluded.upload_seq,
-            source_file = excluded.source_file,
-            updated_at = datetime('now')
-        """,
-        [
-            {**{k: r.get(k) for k in ("sku", *NOTE_FIELDS)}, "seq": seq, "source_file": source_file}
-            for r in rows
-        ],
-    )
+    for r in rows:
+        key = item(r["sku"])
+        notes = current.setdefault(key, dict.fromkeys(NOTE_FIELDS))
+        for f in NOTE_FIELDS:
+            if r.get(f):
+                notes[f] = r[f]
+        conn.executemany(
+            "DELETE FROM item_notes WHERE sku = ?", [(n,) for n in stored_as.get(key, [])]
+        )
+        conn.execute(
+            "INSERT OR REPLACE INTO item_notes "
+            "(sku, expiry, supplier, category, upload_seq, source_file) VALUES (?, ?, ?, ?, ?, ?)",
+            (key, notes["expiry"], notes["supplier"], notes["category"], seq, source_file),
+        )
+        stored_as[key] = [key]
 
 
 def get_item_notes(conn: sqlite3.Connection) -> pd.DataFrame:

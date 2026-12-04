@@ -9,8 +9,9 @@ month. Without this, last month's notes had to be copied across by hand
 (or by pasting both files into an AI).
 
 So: the downloaded list comes with every note recorded so far filled in,
-and marks the items with nothing noted yet "Newly added", for filtering on
-in Excel. "Nothing noted", not "not on an earlier list": the September file
+marks the items with nothing noted yet "Needs notes", for filtering on in
+Excel, and gives the month each item became dead stock. "Nothing noted",
+not "not on an earlier list": the September file
 also carried an Overstock sheet nobody had filled in, and counting its rows
 as already gone through hid 681 items that still needed notes. Uploading the filled-in file back stores its notes (db.item_notes).
 
@@ -29,15 +30,14 @@ from datetime import date, datetime
 import pandas as pd
 
 from . import identity
-from .analysis import InventorySummary
+from .analysis import AGING_LOOKBACK_FLOOR_DAYS, InventorySummary
 from .dashboard import _round_records, _table_columns
 
 # The columns as the pharmacy's own sheets name them, so a file downloaded
 # from here, filled in and uploaded back round-trips unchanged.
 NOTE_HEADERS = {"expiry": "EXPIRY", "supplier": "SUPPLIER", "category": "Category"}
-LIST_STATUS_HEADER = "List status"
-NEWLY_ADDED = "Newly added"
-CARRIED_OVER = "Carried over"
+DEAD_SINCE_HEADER = "Dead since"
+NEEDS_NOTES_HEADER = "Needs notes"
 
 
 class NotesFileError(ValueError):
@@ -89,10 +89,7 @@ def parse_notes_file(path: str) -> tuple[list[dict], list[str]]:
     a comparison) are skipped. A name on more than one sheet keeps the
     first sheet's notes, filled in from later sheets where that one is blank.
     """
-    if path.lower().endswith(".csv"):
-        sheets = {"CSV": pd.read_csv(path, header=None, dtype=object, encoding="utf-8-sig")}
-    else:
-        sheets = pd.read_excel(path, sheet_name=None, header=None, dtype=object)
+    sheets = pd.read_excel(path, sheet_name=None, header=None, dtype=object)
     by_sku: dict[str, dict] = {}
     used: list[str] = []
     for sheet_name, raw in sheets.items():
@@ -154,22 +151,56 @@ def _expiry_cell(value: str | None):
     return value
 
 
-def dead_stock_notes_workbook(summary: InventorySummary, notes: dict[str, dict]) -> bytes:
+def _dead_since(summary: InventorySummary, dead_stock_days: int):
+    """For a row's days since activity: (first of the month it became dead
+    stock, whether that's only the latest it could be).
+
+    Became dead = its last sale or stock arrival + the dead-stock threshold,
+    the same reckoning as "Days dead" (analysis._compute_dead_stock), so the
+    month moves if the threshold in Settings changes. An item with nothing
+    in the whole lookback (or since the first imported report) has no known
+    last activity — only a bound — so its month is "by" that date.
+    """
+    latest = pd.Timestamp(summary.meta.latest_period_end)
+    lookback_start = latest - pd.Timedelta(days=max(dead_stock_days, AGING_LOOKBACK_FLOOR_DAYS))
+    unknown_from = (
+        latest - max(lookback_start, pd.Timestamp(summary.meta.earliest_period_start))
+    ).days
+
+    def month(days: int):
+        became = latest - pd.Timedelta(days=int(days)) + pd.Timedelta(days=dead_stock_days)
+        return date(became.year, became.month, 1), int(days) >= unknown_from
+
+    return month
+
+
+def dead_stock_notes_workbook(
+    summary: InventorySummary, notes: dict[str, dict], dead_stock_days: int
+) -> bytes:
     """The Dead stock list (same columns as the Dashboard's Export CSV,
-    highest value first) with EXPIRY, SUPPLIER, Category filled in from
-    ``notes`` and a "List status" column: "Newly added" for items with
-    nothing noted yet — the ones to fill in — highlighted yellow."""
+    highest value first) plus "Dead since" (the month it became dead
+    stock), EXPIRY, SUPPLIER, Category filled in from ``notes``, and
+    "Needs notes": "Yes" for items with nothing noted yet — the ones to
+    fill in — also highlighted yellow."""
     from openpyxl import Workbook
     from openpyxl.styles import Font, PatternFill
 
     columns = _table_columns(summary.meta.trailing_days) + [("days_since_activity", "Days dead")]
     rows = sorted(_round_records(summary.dead_stock), key=lambda r: -(r.get("value") or 0))
+    dead_since = _dead_since(summary, dead_stock_days)
 
     wb = Workbook()
     ws = wb.active
     ws.title = "Dead Stock"
-    headers = [label for _, label in columns] + list(NOTE_HEADERS.values()) + [LIST_STATUS_HEADER]
+    headers = (
+        [label for _, label in columns]
+        + [DEAD_SINCE_HEADER]
+        + list(NOTE_HEADERS.values())
+        + [NEEDS_NOTES_HEADER]
+    )
     ws.append(headers)
+    since_col = len(columns) + 1
+    expiry_col = since_col + 1
     new_fill = PatternFill("solid", fgColor="FFF2CC")
     for r in rows:
         note = notes.get(r["sku"])
@@ -179,20 +210,26 @@ def dead_stock_notes_workbook(summary: InventorySummary, notes: dict[str, dict])
             if isinstance(v, float) and (math.isnan(v) or math.isinf(v)):
                 v = None
             values.append("" if key == "brand" and v is None else v)
+        since, only_bound = dead_since(r["days_since_activity"])
         values += [
+            since,
             _expiry_cell(note["expiry"]) if note else None,
             note["supplier"] if note else None,
             note["category"] if note else None,
-            CARRIED_OVER if note is not None else NEWLY_ADDED,
+            None if note is not None else "Yes",
         ]
         ws.append(values)
+        # A real date either way, so it sorts and Excel's filter groups it
+        # by year and month; only the wording says it's a bound.
+        ws.cell(row=ws.max_row, column=since_col).number_format = (
+            '"by "mmm yyyy' if only_bound else "mmm yyyy"
+        )
         if note is None:
             for c in ws[ws.max_row]:
                 c.fill = new_fill
 
     for c in ws[1]:
         c.font = Font(bold=True)
-    expiry_col = len(columns) + 1
     value_col = [k for k, _ in columns].index("value") + 1
     for row in ws.iter_rows(min_row=2):
         row[expiry_col - 1].number_format = "mmm-yy"  # how the staff write them
@@ -200,7 +237,8 @@ def dead_stock_notes_workbook(summary: InventorySummary, notes: dict[str, dict])
     for col_cells in ws.iter_cols():
         length = max((len(str(c.value)) for c in col_cells if c.value is not None), default=8)
         ws.column_dimensions[col_cells[0].column_letter].width = min(length + 2, 40)
-    ws.column_dimensions[ws.cell(row=1, column=expiry_col).column_letter].width = 10
+    for col, width in ((since_col, 13), (expiry_col, 10)):
+        ws.column_dimensions[ws.cell(row=1, column=col).column_letter].width = width
     ws.freeze_panes = "C2"
     ws.auto_filter.ref = ws.dimensions
 

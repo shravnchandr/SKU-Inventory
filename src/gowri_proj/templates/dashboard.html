@@ -366,7 +366,7 @@ panelsEl.innerHTML = TAB_DEFS.map((t, i) => `
       <button class="btn btn-sm" id="dead-notes-upload" type="button">↑ Upload notes</button>
       <input type="file" id="dead-notes-file" accept=".xlsx,.xls" hidden />` : ''}
     </div>${t.key === 'dead_stock' ? `
-    <div class="notes-hint">Excel with notes: the whole list, with the Expiry, Supplier and Category your staff noted in earlier months filled in, and items with nothing noted yet marked "Newly added". Fill those in and upload the file back to keep the notes for next month.</div>` : ''}
+    <div class="notes-hint">Excel with notes: the whole list, with the month each item became dead stock, the Expiry, Supplier and Category your staff noted in earlier months filled in, and items with nothing noted yet marked "Needs notes". Fill those in and upload the file back to keep the notes for next month.</div>` : ''}
     <div class="table-scroll">
       <table class="data-table" data-tab="${t.key}">
         <thead><tr>${colsFor(t.key).map(([k, l]) => `<th data-key="${k}">${l}</th>`).join('')}</tr></thead>

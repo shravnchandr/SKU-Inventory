@@ -1,5 +1,6 @@
 """The Dead stock list with the staff's notes: filled in from what earlier
-uploads recorded, with items that have no notes yet marked "Newly added"."""
+uploads recorded, the month each item became dead stock, and items with
+no notes yet marked "Needs notes"."""
 
 import io
 from datetime import date
@@ -26,12 +27,14 @@ def _row(sku, stock, sales=0.0):
 
 @pytest.fixture
 def client(tmp_path):
-    """Two items sitting unsold for five months (dead stock), and one
-    selling steadily (not on the list)."""
+    """May-Sep: two items sitting unsold the whole time (dead stock), one
+    that last sold in June (dead since September: 30 Jun + 90 days), and
+    one selling steadily (not on the list)."""
     app = create_app(db_path=str(tmp_path / "t.db"), uploads_dir=str(tmp_path / "u"))
     with db.connect(app.config["DB_PATH"]) as conn:
         for i, (start, end) in enumerate(MONTHS):
-            rows = [_row("DOLO CREAM", 4), _row("ZINC TAB", 2), _row("FAST SELLER", 10, sales=10)]
+            rows = [_row("DOLO CREAM", 4), _row("ZINC TAB", 2), _row("FAST SELLER", 10, sales=10),
+                    _row("JUNE SELLER", 3, sales=1 if start.month == 6 else 0)]  # fmt: skip
             db.import_report(conn, pd.DataFrame(rows, columns=TIDY_COLUMNS),
                              ReportMeta("T", "T", start, end), f"m{i}.xls")  # fmt: skip
     with app.test_client() as c:
@@ -91,9 +94,10 @@ def test_reads_the_pharmacys_own_sheets(tmp_path):
 def test_round_trip_fills_in_notes_and_marks_the_rest_new(client):
     c, app, tmp_path = client
     _, headers, rows = _download(c)
-    assert headers[-4:] == ["EXPIRY", "SUPPLIER", "Category", "List status"]
-    assert set(rows) == {"DOLO CREAM", "ZINC TAB"}  # FAST SELLER isn't dead
-    assert all(r["List status"] == "Newly added" for r in rows.values())
+    assert headers[-6:] == ["Days dead", "Dead since", "EXPIRY", "SUPPLIER", "Category",
+                            "Needs notes"]  # fmt: skip
+    assert set(rows) == {"DOLO CREAM", "ZINC TAB", "JUNE SELLER"}  # FAST SELLER isn't dead
+    assert all(r["Needs notes"] == "Yes" for r in rows.values())
 
     path = _xlsx(tmp_path, "sep.xlsx", {"Dead Stock": [
         ["Brand", "SKU", "EXPIRY", "SUPPLIER", "Category"],
@@ -112,8 +116,8 @@ def test_round_trip_fills_in_notes_and_marks_the_rest_new(client):
         "MAHV",
         "MEDI",
     )
-    assert dolo["List status"] == "Carried over"
-    assert rows["ZINC TAB"]["List status"] == "Newly added"
+    assert dolo["Needs notes"] is None
+    assert rows["ZINC TAB"]["Needs notes"] == "Yes"
     # Excel can filter on these: a real date, an autofilter, new rows highlighted.
     assert ws.auto_filter.ref
     dolo_row = next(r for r in ws.iter_rows(min_row=2) if r[1].value == "DOLO CREAM")
@@ -155,7 +159,7 @@ def test_notes_follow_an_item_through_a_rename(client):
         db.set_merge_decision(conn, "DOLO CREAM OLD", "DOLO CREAM", "merge")
     _, _, rows = _download(c)
     assert rows["DOLO CREAM"]["SUPPLIER"] == "VM"
-    assert rows["DOLO CREAM"]["List status"] == "Carried over"
+    assert rows["DOLO CREAM"]["Needs notes"] is None
 
 
 def test_upload_errors_are_plain(client):
@@ -179,3 +183,80 @@ def test_no_data_and_dashboard_buttons(tmp_path, client):
     c, _, _ = client
     page = c.get("/dashboard").data.decode()
     assert "/api/dead-stock/notes.xlsx" in page and "dead-notes-upload" in page
+
+
+def test_dead_since_month(client):
+    c, _, _ = client
+    ws, headers, rows = _download(c)
+    col = headers.index("Dead since")
+    cells = {r[1].value: r[col] for r in ws.iter_rows(min_row=2)}
+    # Last sold 30 June; 90 days later is 28 September.
+    assert rows["JUNE SELLER"]["Dead since"].date() == date(2026, 9, 1)
+    assert cells["JUNE SELLER"].number_format == "mmm yyyy"
+    # Nothing since the first report (1 May): the real month is unknown,
+    # only that it was dead by 1 May + 90 days. Still a date, so it sorts.
+    assert rows["DOLO CREAM"]["Dead since"].date() == date(2026, 7, 1)
+    assert cells["DOLO CREAM"].number_format == '"by "mmm yyyy'
+
+
+def test_dead_since_follows_the_threshold(client):
+    c, app, _ = client
+    with db.connect(app.config["DB_PATH"]) as conn:
+        current = db.get_settings(conn)
+        keys = ("low_stock_days", "overstock_days", "trailing_days_target", "value_tier_a_pct",
+                "value_tier_b_pct")  # fmt: skip
+        db.upsert_settings(conn, dead_stock_days=60, **{k: current[k] for k in keys})
+    _, _, rows = _download(c)
+    assert rows["JUNE SELLER"]["Dead since"].date() == date(2026, 8, 1)  # 30 Jun + 60 days
+
+
+def test_reuploading_the_download_keeps_notes_and_ignores_added_columns(client):
+    # The download itself, filled in and uploaded straight back.
+    c, app, tmp_path = client
+    resp = c.get("/api/dead-stock/notes.xlsx")
+    wb = load_workbook(io.BytesIO(resp.data))
+    ws = wb["Dead Stock"]
+    headers = [x.value for x in ws[1]]
+    for r in ws.iter_rows(min_row=2):
+        if r[1].value == "ZINC TAB":
+            r[headers.index("SUPPLIER")].value = "APA"
+    path = tmp_path / "filled.xlsx"
+    wb.save(path)
+    assert _upload(c, app, path).json["with_notes"] == 1
+    _, _, rows = _download(c)
+    assert rows["ZINC TAB"]["SUPPLIER"] == "APA"
+    assert rows["ZINC TAB"]["Needs notes"] is None
+    assert rows["DOLO CREAM"]["Needs notes"] == "Yes"
+
+
+def test_an_old_name_mentioned_again_cant_bring_back_old_notes(client):
+    # August noted the item under its old name. After the rename was joined
+    # up, September changed its supplier under the new name. A later sheet
+    # still listing the old name, with only the category filled in, mustn't
+    # bring back August's supplier.
+    c, app, tmp_path = client
+    _upload(c, app, _xlsx(tmp_path, "aug.xlsx", {"S": [
+        ["SKU", "SUPPLIER", "Category"], ["DOLO CREAM OLD", "VM", "MEDI"],
+    ]}))  # fmt: skip
+    with db.connect(app.config["DB_PATH"]) as conn:
+        db.import_report(conn, pd.DataFrame([_row("DOLO CREAM OLD", 4)], columns=TIDY_COLUMNS),
+                         ReportMeta("T", "T", date(2026, 4, 1), date(2026, 4, 30)), "apr.xls")  # fmt: skip
+        db.set_merge_decision(conn, "DOLO CREAM OLD", "DOLO CREAM", "merge")
+    _upload(
+        c, app, _xlsx(tmp_path, "sep.xlsx", {"S": [["SKU", "SUPPLIER"], ["DOLO CREAM", "RSM"]]})
+    )
+    _upload(
+        c, app, _xlsx(tmp_path, "oct.xlsx", {"S": [["SKU", "Category"], ["DOLO CREAM OLD", "COS"]]})
+    )
+    _, _, rows = _download(c)
+    assert (rows["DOLO CREAM"]["SUPPLIER"], rows["DOLO CREAM"]["Category"]) == ("RSM", "COS")
+    with db.connect(app.config["DB_PATH"]) as conn:  # one row per item
+        assert conn.execute("SELECT sku FROM item_notes").fetchall() == [("DOLO CREAM",)]
+
+
+def test_unknown_counts_only_rows_with_notes(client):
+    c, app, tmp_path = client
+    resp = _upload(c, app, _xlsx(tmp_path, "x.xlsx", {"S": [
+        ["SKU", "SUPPLIER"], ["NOT IN ANY REPORT", "VM"], ["ALSO UNKNOWN BUT BLANK", None],
+    ]}))  # fmt: skip
+    assert (resp.json["with_notes"], resp.json["unknown"]) == (1, 1)
