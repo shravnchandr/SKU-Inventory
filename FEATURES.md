@@ -116,6 +116,11 @@ Rules that keep this safe:
 Recall: `git revert -m 1 0da5e91` (revert this before `316dca9` if
 recalling both: it builds on it)
 
+Recall order for the whole notes feature (checked): `git revert -m 1
+bb29719` (README and comment updates, which touch the same lines), then
+`0da5e91`, then `316dca9`. Reverting `316dca9` without `bb29719` first
+conflicts in `db.py` and `item_notes.py`. `0da5e91` alone reverts cleanly.
+
 - New "Dead since" column on Excel with notes: the month the item became
   dead stock, i.e. its last sale or stock arrival plus the dead-stock
   threshold (same reckoning as Days dead, so it moves if Settings
