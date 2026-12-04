@@ -25,12 +25,14 @@ def register(app: Flask, data: DataCache) -> None:
     @app.get("/api/dead-stock/notes.xlsx")
     def api_dead_stock_notes_xlsx():
         """The Dashboard's "Excel with notes" button."""
-        _, summary, _ = get_current_data()
+        _, summary, thresholds = get_current_data()
         if summary is None:
             return jsonify(error="No reports imported yet — nothing to export."), 404
         with db.connect(app.config["DB_PATH"]) as conn:
             notes = db.get_item_notes(conn)
-        content = dead_stock_notes_workbook(summary, notes_by_item(notes, current_identity()))
+        content = dead_stock_notes_workbook(
+            summary, notes_by_item(notes, current_identity()), thresholds["dead_stock_days"]
+        )
         filename = f"dead_stock_with_notes_{summary.meta.latest_period_end.isoformat()}.xlsx"
         return Response(
             content,
@@ -56,16 +58,17 @@ def register(app: Flask, data: DataCache) -> None:
                 return jsonify(error="Couldn't read this file as an Excel workbook."), 400
         if not rows:
             return jsonify(error="No items found under the SKU column."), 400
-        with db.connect(app.config["DB_PATH"]) as conn:
-            db.save_item_notes(conn, rows, file.filename)
         resolution = current_identity()
-        known = set()
-        if resolution is not None:
-            known = set(resolution.display_name) | set(resolution.display_name.values())
+        display_name = resolution.display_name if resolution is not None else {}
+        with db.connect(app.config["DB_PATH"]) as conn:
+            db.save_item_notes(conn, rows, file.filename, display_name)
+        noted = [r for r in rows if r["expiry"] or r["supplier"] or r["category"]]
+        known = set(display_name) | set(display_name.values())
         return jsonify(
             status="saved",
             items=len(rows),
-            with_notes=sum(1 for r in rows if r["expiry"] or r["supplier"] or r["category"]),
-            unknown=sum(1 for r in rows if r["sku"] not in known),
+            with_notes=len(noted),
+            # Only rows that were stored: the message says they're kept anyway.
+            unknown=sum(1 for r in noted if r["sku"] not in known),
             sheets=sheets,
         )
